@@ -1,0 +1,1039 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { QuestProvider } from '@/components/quest-state';
+import {
+  FocusView,
+  HomeView,
+  PlanView,
+  QuestsView,
+  WorkspaceHeader,
+} from '@/components/quest-workspace';
+import { OverviewView } from '@/components/OverviewView';
+import { WeeklyReviewView, weekRangeLabel } from '@/components/WeeklyReviewView';
+import {
+  addDaysISO,
+  formatLongDate,
+  formatWeekHeading,
+  getWeekDaysISO,
+  seedData,
+  toLocalDateISO,
+} from '@/lib/quest-model';
+import { STORAGE_KEY } from '@/lib/store';
+
+function renderAt(path: string) {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QuestProvider>
+        <WorkspaceHeader />
+        <Outlet />
+      </QuestProvider>
+    ),
+  });
+  const testRouteTree = rootRoute.addChildren([
+    createRoute({ getParentRoute: () => rootRoute, path: '/', component: HomeView }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/plan', component: PlanView }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/focus', component: FocusView }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/quests', component: QuestsView }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/overview', component: OverviewView }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/review', component: WeeklyReviewView }),
+  ]);
+  const router = createRouter({
+    routeTree: testRouteTree,
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  return { ...render(<RouterProvider router={router} />), router };
+}
+
+describe('Focus workspace views', () => {
+  it('keeps review ranges year-free unless the week crosses calendar years', () => {
+    expect(weekRangeLabel('2026-11-23')).toBe('Nov 23 – 29');
+    expect(weekRangeLabel('2026-12-28')).toBe('Dec 28, 2026 – Jan 3, 2027');
+  });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      globalThis.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+  });
+
+  it('renders Focus brand logo, hides unstarted card time pills, jumps to Focus on Play, and logs hours only on Complete', async () => {
+    const todayISO = toLocalDateISO(new Date());
+
+    const { router } = renderAt('/');
+
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(heading).toHaveTextContent(formatLongDate(todayISO));
+
+    // Brand wordmark is "Focus"
+    const wordmark = document.querySelector('.wordmark')!;
+    expect(wordmark).toHaveTextContent('Focus');
+
+    // Unstarted task cards do NOT show 00:00 time pills (only FocusPod shows 00:00)
+    const designCard = screen
+      .getByRole('heading', { level: 3, name: 'Design the next chapter' })
+      .closest('article')!;
+    expect(within(designCard).queryByText('00:00')).not.toBeInTheDocument();
+
+    // Clicking Play on a task card starts timer and auto-jumps to /focus in Zen running state
+    fireEvent.click(within(designCard).getByRole('button', { name: 'Start Design the next chapter' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/focus');
+    });
+
+    // In Focus view while running: top nav and UP NEXT have hover-to-reveal zen classes
+    const header = document.querySelector('header.workspace-nav')!;
+    expect(header.className).toContain('opacity-0');
+    const upNextSection = document.querySelector('section.up-next')!;
+    expect(upNextSection.className).toContain('opacity-0');
+
+    // Complete Task button is present in Focus Pod
+    const completeBtn = screen.getByRole('button', { name: 'Complete Design the next chapter' });
+    expect(completeBtn).toBeInTheDocument();
+
+    // Pause, go back to Home, and verify clicking Play inside the Home Single-Task Focus Pod also jumps to /focus
+    fireEvent.click(screen.getByRole('button', { name: 'Pause focus timer' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start focus timer' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/focus');
+    });
+  });
+
+  it('reorders tasks via drag-and-drop on Home and moves tasks across days and weeks in Plan', async () => {
+    const todayISO = toLocalDateISO(new Date());
+    const currentWeek = getWeekDaysISO(todayISO, 0);
+    const nextWeek = getWeekDaysISO(todayISO, 1);
+
+    renderAt('/');
+
+    const essayHeading = await screen.findByRole('heading', {
+      level: 3,
+      name: 'Draft this week’s essay',
+    });
+    const designHeading = screen.getByRole('heading', {
+      level: 3,
+      name: 'Design the next chapter',
+    });
+    const essayCard = essayHeading.closest('article')!;
+    const designCard = designHeading.closest('article')!;
+
+    const dataTransfer = {
+      data: {} as Record<string, string>,
+      setData(key: string, val: string) {
+        this.data[key] = val;
+      },
+      getData(key: string) {
+        return this.data[key] ?? '';
+      },
+      effectAllowed: 'move',
+      dropEffect: 'move',
+    };
+
+    vi.spyOn(designCard, 'getBoundingClientRect').mockReturnValue({
+      top: 100,
+      bottom: 180,
+      height: 80,
+      left: 0,
+      right: 400,
+      width: 400,
+      x: 0,
+      y: 100,
+      toJSON: () => {},
+    });
+
+    fireEvent.dragStart(essayCard, { dataTransfer });
+    const dragOverEvt = createEvent.dragOver(designCard);
+    Object.assign(dragOverEvt, { dataTransfer, clientY: 110 });
+    fireEvent(designCard, dragOverEvt);
+    const dropEvt = createEvent.drop(designCard);
+    Object.assign(dropEvt, { dataTransfer, clientY: 110 });
+    fireEvent(designCard, dropEvt);
+    fireEvent.dragEnd(essayCard);
+
+    await waitFor(() => {
+      const pod = document.querySelector('.focus-pod')!;
+      expect(within(pod as HTMLElement).getByText('Draft this week’s essay')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Plan' }));
+    expect(await screen.findByText(formatWeekHeading(currentWeek))).toBeInTheDocument();
+    expect(screen.getByText('TODAY')).toBeInTheDocument();
+
+    const planEssayCard = screen.getByText('Draft this week’s essay').closest('article')!;
+    const nextWeekBtn = screen.getByRole('button', { name: 'Next week' });
+
+    fireEvent.dragStart(planEssayCard, { dataTransfer });
+    fireEvent.dragOver(nextWeekBtn, { dataTransfer });
+    fireEvent.drop(nextWeekBtn, { dataTransfer });
+    fireEvent.dragEnd(planEssayCard);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'essay')?.scheduledDate).toBe(
+        addDaysISO(todayISO, 7),
+      );
+    });
+
+    fireEvent.click(nextWeekBtn);
+    await waitFor(() => {
+      expect(screen.getByText(formatWeekHeading(nextWeek))).toBeInTheDocument();
+      expect(screen.getByText('Draft this week’s essay')).toBeInTheDocument();
+    });
+  });
+
+  it('syncs newly created quests across views and adds today tasks inline from Quests view', async () => {
+    const todayISO = toLocalDateISO(new Date());
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    renderAt('/quests');
+
+    const newQuestBtn = await screen.findByRole('button', { name: /New Quest/i });
+    fireEvent.click(newQuestBtn);
+
+    const titleInput = await screen.findByPlaceholderText('e.g. Learn Spanish');
+    // Finite target steps input is removed
+    expect(screen.queryByLabelText(/Target steps/i)).not.toBeInTheDocument();
+
+    fireEvent.change(titleInput, { target: { value: 'Learn Japanese' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create quest' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Learn Japanese' })).toBeInTheDocument();
+    });
+
+    const questSection = screen.getByRole('heading', { name: 'Learn Japanese' }).closest('section')!;
+    // Starts at 0 steps completed with 0% effort bar width and no fractional "of X" text
+    expect(within(questSection).getByText('0 steps completed')).toBeInTheDocument();
+    expect(within(questSection).queryByText(/\bof \d+ steps\b/i)).not.toBeInTheDocument();
+    const effortMeter = within(questSection).getByRole('meter');
+    expect(effortMeter).toHaveAttribute(
+      'aria-label',
+      '0 steps completed (0% of total completed steps)',
+    );
+    expect(effortMeter.querySelector('span')).toHaveStyle({ width: '0%' });
+
+    const inlineInput = within(questSection).getByPlaceholderText('Add task to this quest');
+    fireEvent.change(inlineInput, { target: { value: 'Study kanji' } });
+    fireEvent.submit(inlineInput.closest('form')!);
+
+    await waitFor(() => {
+      expect(within(questSection).getByText('Study kanji')).toBeInTheDocument();
+    });
+
+    // Completing the task increments the cumulative done counter to 1 step completed
+    fireEvent.click(within(questSection).getByRole('button', { name: 'Complete Study kanji' }));
+    await waitFor(() => {
+      expect(within(questSection).getByText('1 step completed')).toBeInTheDocument();
+    });
+    expect(within(questSection).getByRole('meter').getAttribute('aria-label')).toMatch(
+      /^1 step completed \(\d+% of total completed steps\)$/,
+    );
+
+    // Reopen the task so it remains visible on Home for the cross-view sync check below
+    const savedBeforeHome = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    const createdTask = savedBeforeHome.tasks.find(
+      (t: { title: string }) => t.title === 'Study kanji',
+    );
+    expect(createdTask.scheduledDate).toBe(todayISO);
+    expect(createdTask.elapsedSeconds).toBe(0);
+    expect(createdTask.done).toBe(true);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    await waitFor(() => {
+      expect(screen.getByText('Study kanji')).toBeInTheDocument();
+    });
+    const questDropdown = screen.getByLabelText('Quest for new task');
+    expect(
+      within(questDropdown).getByRole('option', { name: 'Learn Japanese' }),
+    ).toBeInTheDocument();
+
+    // Command palette includes Clear Demo Data / Start Fresh and Export / Import JSON Backup
+    fireEvent.click(screen.getByRole('button', { name: /Search or jump/i }));
+    const clearBtn = await screen.findByRole('button', { name: /Clear Demo Data \/ Start Fresh/i });
+    expect(screen.getByRole('button', { name: /Export JSON Backup/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Import JSON Backup/i })).toBeInTheDocument();
+    fireEvent.click(clearBtn);
+
+    await waitFor(() => {
+      const clearedSaved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      expect(clearedSaved.tasks).toEqual([]);
+      expect(clearedSaved.quests).toEqual([]);
+    });
+  });
+
+  it('renders Weekly Review, switches weeks via the history scroller popover, and persists reflections', async () => {
+    renderAt('/review');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Weekly review' })).toBeInTheDocument();
+
+    // Open the week history scroller popover and switch to Last week
+    fireEvent.click(screen.getByRole('button', { name: 'Select review week' }));
+    const listbox = await screen.findByRole('listbox', { name: 'Recorded weeks' });
+    const lastWeekOption = within(listbox).getByText('Last week').closest('button')!;
+    fireEvent.click(lastWeekOption);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /This week/i })).toBeInTheDocument();
+    });
+
+    // Save a weekly reflection rating and note
+    fireEvent.click(screen.getByRole('button', { name: '4' }));
+    const noteInput = screen.getByLabelText('Weekly reflection note');
+    fireEvent.change(noteInput, { target: { value: 'Consistent morning blocks' } });
+    fireEvent.blur(noteInput);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      const reviewKeys = Object.keys(saved.weeklyReviews ?? {});
+      expect(reviewKeys.length).toBe(1);
+      expect(saved.weeklyReviews[reviewKeys[0]!].rating).toBe(4);
+      expect(saved.weeklyReviews[reviewKeys[0]!].note).toBe('Consistent morning blocks');
+    });
+  });
+
+  it('inspects every completed task for a day, toggles details closed, and clears inspection when switching weeks', async () => {
+    const today = toLocalDateISO(new Date());
+    const monday = getWeekDaysISO(today, 0)[0];
+    if (!monday) throw new Error('Expected Monday');
+    const data = seedData(today);
+    const quest = data.quests[0];
+    if (!quest) throw new Error('Expected a quest');
+    data.tasks = Array.from({ length: 6 }, (_, i) => ({
+      id: `review-task-${i}`, title: `Finished task ${i + 1}`, questId: quest.id,
+      done: true, scheduledDate: monday, completedOn: monday, elapsedSeconds: 600,
+    }));
+    data.activeTimer = { taskId: null, startedAtTimestamp: null };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    renderAt('/review');
+    const mondayButton = await screen.findByRole('button', { name: 'Inspect completed work on Mon' });
+    await waitFor(() => expect(mondayButton).toHaveAttribute('aria-disabled', 'false'));
+    fireEvent.click(mondayButton);
+    const details = screen.getByRole('region', { name: 'Completed on Mon' });
+    for (let i = 1; i <= 6; i++) expect(within(details).getByText(`Finished task ${i}`)).toBeInTheDocument();
+    fireEvent.click(mondayButton);
+    expect(screen.queryByRole('region', { name: 'Completed on Mon' })).not.toBeInTheDocument();
+    fireEvent.click(mondayButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss completed day details' }));
+    expect(mondayButton).toHaveFocus();
+    fireEvent.click(mondayButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Select review week' }));
+    const lastWeek = within(await screen.findByRole('listbox')).getByRole('option', { name: /Last week/ });
+    fireEvent.click(lastWeek);
+    expect(screen.queryByRole('region', { name: 'Completed on Mon' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Inspect completed work on Mon' })).toHaveAttribute('aria-expanded', 'false'));
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect completed work on Tue' }));
+    expect(screen.queryByRole('region', { name: /Completed on/ })).not.toBeInTheDocument();
+  });
+
+  it('navigates review weeks with arrow keys, commits with Enter, and dismisses with Escape without changing the week', async () => {
+    renderAt('/review');
+    const trigger = await screen.findByRole('button', { name: 'Select review week' });
+    fireEvent.click(trigger);
+    const listbox = await screen.findByRole('listbox', { name: 'Recorded weeks' });
+    const options = within(listbox).getAllByRole('option');
+    const current = options[0];
+    const previous = options[1];
+    if (!current || !previous) throw new Error('Expected current and previous review weeks');
+
+    await waitFor(() => expect(current).toHaveFocus());
+    fireEvent.keyDown(current, { key: 'ArrowUp' });
+    expect(current).toHaveFocus();
+    fireEvent.keyDown(current, { key: 'ArrowDown' });
+    expect(previous).toHaveFocus();
+    expect(current).toHaveAttribute('aria-selected', 'true');
+    expect(previous).toHaveAttribute('aria-selected', 'false');
+    // Native buttons activate on Enter in the browser; a click simulates that default action in jsdom.
+    fireEvent.click(previous);
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole('listbox');
+    const selected = within(reopened).getAllByRole('option').find(option => option.getAttribute('aria-selected') === 'true');
+    if (!selected) throw new Error('Expected a selected review week');
+    await waitFor(() => expect(selected).toHaveFocus());
+    fireEvent.keyDown(selected, { key: 'ArrowUp' });
+    fireEvent.keyDown(reopened, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    fireEvent.click(trigger);
+    const finalOptions = within(await screen.findByRole('listbox')).getAllByRole('option');
+    expect(finalOptions[1]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('ranks Today tasks via A-vs-B Quick Rank, moves #1 to top & Focus Pod, and defers to tomorrow', async () => {
+    const todayISO = toLocalDateISO(new Date());
+    renderAt('/');
+
+    // Today's pending tasks show #1..#4 rank badges and the Decide #1 button
+    const rankBtn = await screen.findByRole('button', { name: "Rank today's tasks" });
+    expect(screen.getByLabelText('Priority rank 1')).toHaveTextContent('#1');
+
+    fireEvent.click(rankBtn);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Decide what’s next')).toBeInTheDocument();
+
+    // Switch lens to Consequence and verify question updates
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Consequence' }));
+    expect(
+      within(dialog).getByText('Which hurts more if it slips to tomorrow?'),
+    ).toBeInTheDocument();
+
+    // Pick right repeatedly via keyboard '2' so the final challenger ('Easy 5 km...') wins #1,
+    // while deferring one task to tomorrow mid-duel
+    // Initial seed Today pending order: ['design', 'impression', 'essay', 'run']
+    // Pair 1: design vs impression -> defer impression to tomorrow
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Move Make the first impression feel effortless to tomorrow',
+      }),
+    );
+    // Pair 2: design vs essay -> press '2' (essay wins)
+    fireEvent.keyDown(window, { key: '2' });
+    // Pair 3: essay vs run -> press '2' (run wins #1!)
+    fireEvent.keyDown(window, { key: '2' });
+
+    // Result screen shows #1 Easy 5 km... and Apply order
+    const resultList = await within(dialog).findByRole('list', { name: 'Ranked order for today' });
+    const items = within(resultList).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Easy 5 km. Leave the headphones at home.');
+    expect(within(dialog).getByText('1 task queued for tomorrow.')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Apply order/i }));
+
+    await waitFor(() => {
+      // #1 is selected in the Focus Pod and sits at the top of Today
+      const pod = document.querySelector('.focus-pod')!;
+      expect(
+        within(pod as HTMLElement).getByText('Easy 5 km. Leave the headphones at home.'),
+      ).toBeInTheDocument();
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'impression')?.scheduledDate).toBe(
+        addDaysISO(todayISO, 1),
+      );
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'run')?.rankedOn).toBe(todayISO);
+    });
+  });
+
+  it('hides completed tasks in Plan behind collapsible drawers, supports Show done, and toggles FLOOR / DONE on Home', async () => {
+    const todayISO = toLocalDateISO(new Date());
+    const week = getWeekDaysISO(todayISO, 0);
+    const mon = week[0]!;
+    const tue = week[1]!;
+
+    const data = seedData(todayISO);
+    data.tasks = [
+      {
+        id: 'mon-open',
+        title: 'Monday active task',
+        questId: 'launch',
+        elapsedSeconds: 0,
+        done: false,
+        scheduledDate: mon,
+      },
+      {
+        id: 'mon-done',
+        title: 'Monday finished task',
+        questId: 'learn',
+        elapsedSeconds: 1200,
+        completedOn: mon,
+        done: true,
+        scheduledDate: mon,
+      },
+      {
+        id: 'tue-done',
+        title: 'Tuesday finished task',
+        questId: 'write',
+        elapsedSeconds: 0,
+        completedOn: tue,
+        done: true,
+        scheduledDate: tue,
+      },
+      {
+        id: 'bl-done',
+        title: 'Backlog finished task',
+        questId: 'run',
+        elapsedSeconds: 0,
+        completedOn: todayISO,
+        done: true,
+        scheduledDate: null,
+      },
+      {
+        id: 'today-done',
+        title: 'Today completed win',
+        questId: 'launch',
+        elapsedSeconds: 600,
+        completedOn: todayISO,
+        done: true,
+        scheduledDate: todayISO,
+      },
+    ];
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+    renderAt('/plan');
+
+    // Active task is visible; completed tasks are collapsed by default in drawers (not in main lists)
+    expect(await screen.findByText('Monday active task')).toBeInTheDocument();
+    expect(screen.queryByText('Monday finished task')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tuesday finished task')).not.toBeInTheDocument();
+    expect(screen.queryByText('Backlog finished task')).not.toBeInTheDocument();
+
+    const drawerToggles = screen.getAllByRole('button', { name: /\d+ completed/i });
+    expect(drawerToggles.length).toBeGreaterThanOrEqual(3);
+    for (const btn of drawerToggles) {
+      expect(btn).toHaveAttribute('aria-expanded', 'false');
+    }
+
+    // Expand Monday's drawer -> slim row shows title + logged time + Reopen button
+    fireEvent.click(drawerToggles[0]!);
+    expect(drawerToggles[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Monday finished task')).toBeInTheDocument();
+    expect(screen.getByText('20:00')).toBeInTheDocument();
+
+    // Global Show done toggle expands all drawers across the week and collapses them again
+    const showDoneBtn = screen.getByRole('button', { name: 'Show done' });
+    fireEvent.click(showDoneBtn);
+    expect(showDoneBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Tuesday finished task')).toBeInTheDocument();
+    expect(screen.getByText('Backlog finished task')).toBeInTheDocument();
+
+    fireEvent.click(showDoneBtn);
+    expect(showDoneBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('Tuesday finished task')).not.toBeInTheDocument();
+
+    // Zero data loss: all completed tasks remain intact in storage
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.tasks).toHaveLength(5);
+
+    // HomeView FLOOR / DONE section is expanded by default and collapsible on click
+    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    const floorToggle = await screen.findByRole('button', { name: /FLOOR \/ DONE/i });
+    expect(floorToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Today completed win')).toBeInTheDocument();
+
+    fireEvent.click(floorToggle);
+    expect(floorToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Today completed win')).not.toBeInTheDocument();
+  });
+
+  it('shows the floating Backlog / Next week drop dock while dragging in Plan and supports 1-click TaskMenu quick-moves', async () => {
+    const todayISO = toLocalDateISO(new Date());
+    const tomorrowISO = addDaysISO(todayISO, 1);
+
+    renderAt('/plan');
+
+    const designCard = (await screen.findByText('Design the next chapter')).closest('article')!;
+    const dataTransfer = {
+      data: {} as Record<string, string>,
+      setData(key: string, val: string) {
+        this.data[key] = val;
+      },
+      getData(key: string) {
+        return this.data[key] ?? '';
+      },
+      effectAllowed: 'move',
+      dropEffect: 'move',
+    };
+
+    // Dock is hidden while idle
+    expect(screen.queryByRole('region', { name: 'Quick drop dock' })).not.toBeInTheDocument();
+
+    // Dragging reveals the floating frosted dock with Backlog and Next week zones
+    fireEvent.dragStart(designCard, { dataTransfer });
+    const dock = await screen.findByRole('region', { name: 'Quick drop dock' });
+    const backlogZone = within(dock).getByText('Drop here → Backlog');
+    expect(within(dock).getByText('→ Next week')).toBeInTheDocument();
+
+    fireEvent.dragOver(backlogZone, { dataTransfer });
+    expect(backlogZone).toHaveClass('is-over');
+    fireEvent.drop(backlogZone, { dataTransfer });
+    fireEvent.dragEnd(designCard);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Quick drop dock' })).not.toBeInTheDocument();
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'design')?.scheduledDate).toBeNull();
+    });
+
+    // Dragging onto "→ Next week" shifts scheduledDate by +7 days
+    const runCard = screen.getByText('Easy 5 km. Leave the headphones at home.').closest('article')!;
+    fireEvent.dragStart(runCard, { dataTransfer });
+    const dockForWeek = await screen.findByRole('region', { name: 'Quick drop dock' });
+    const nextWeekZone = within(dockForWeek).getByText('→ Next week');
+    fireEvent.dragOver(nextWeekZone, { dataTransfer });
+    expect(nextWeekZone).toHaveClass('is-over');
+    fireEvent.drop(nextWeekZone, { dataTransfer });
+    fireEvent.dragEnd(runCard);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'run')?.scheduledDate).toBe(
+        addDaysISO(todayISO, 7),
+      );
+    });
+
+    // 1-click quick-move "→ Tomorrow" in TaskMenu moves task immediately and closes popover
+    const essayCard = screen.getByText('Draft this week’s essay').closest('article')!;
+    fireEvent.click(within(essayCard).getByRole('button', { name: 'Options for Draft this week’s essay' }));
+    const tomorrowBtn = await screen.findByRole('button', { name: '→ Tomorrow' });
+    fireEvent.click(tomorrowBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '→ Tomorrow' })).not.toBeInTheDocument();
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'essay')?.scheduledDate).toBe(
+        tomorrowISO,
+      );
+    });
+  });
+
+  it('supports frosted QuestPicker categorization, expand-on-focus in Plan, inline #tags, and 1-click QuestBadge editing', async () => {
+    const todayISO = toLocalDateISO(new Date());
+    const tomorrowISO = addDaysISO(todayISO, 1);
+
+    renderAt('/plan');
+
+    // Compact TaskInput expands on focus and exposes full quest pill + 1-click colored dots
+    const todayInput = await screen.findByLabelText(
+      `Add task for ${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}`,
+    );
+    expect(screen.queryByRole('group', { name: 'Quick quest dots' })).not.toBeInTheDocument();
+
+    fireEvent.focus(todayInput);
+    expect(await screen.findByRole('group', { name: 'Quick quest dots' })).toBeInTheDocument();
+
+    // Open frosted QuestPicker popover and pick "Run a half marathon"
+    const questPill = screen.getByRole('button', { name: /Selected quest:/i });
+    fireEvent.click(questPill);
+    const listbox = await screen.findByRole('listbox', { name: 'Choose quest category' });
+    fireEvent.click(within(listbox).getByRole('option', { name: 'Run a half marathon' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Selected quest: Run a half marathon' })).toBeInTheDocument();
+    });
+
+    // Selection carries over to another day column's TaskInput (and HomeView)
+    const tomorrowFormatted = new Intl.DateTimeFormat('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(new Date(Number(tomorrowISO.slice(0, 4)), Number(tomorrowISO.slice(5, 7)) - 1, Number(tomorrowISO.slice(8, 10))));
+    const tomorrowInput = screen.getByLabelText(`Add task for ${tomorrowFormatted}`);
+    fireEvent.focus(tomorrowInput);
+    expect(
+      screen.getAllByRole('button', { name: 'Selected quest: Run a half marathon' }).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Inline #tag live-selects quest and strips #tag on submit
+    fireEvent.change(tomorrowInput, { target: { value: 'Draft outline #write' } });
+    fireEvent.submit(tomorrowInput.closest('form')!);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      const created = saved.tasks.find((t: { title: string }) => t.title === 'Draft outline');
+      expect(created).toBeDefined();
+      expect(created.questId).toBe('write');
+      expect(created.scheduledDate).toBe(tomorrowISO);
+    });
+
+    // 1-click category edit via QuestBadge on any TaskCard
+    const designCard = screen.getByText('Design the next chapter').closest('article')!;
+    fireEvent.click(within(designCard).getByRole('button', { name: /Change quest:/i }));
+    const badgeListbox = await screen.findByRole('listbox', { name: 'Change quest for task' });
+    fireEvent.click(within(badgeListbox).getByRole('option', { name: 'Keep learning' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'design')?.questId).toBe('learn');
+    });
+
+    // Last chosen quest ("Run a half marathon") carries over to HomeView
+    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    const homeSelect = (await screen.findByLabelText('Quest for new task')) as HTMLSelectElement;
+    expect(homeSelect.value).toBe('run');
+  });
+
+  it('displays multi-day paused and completed work per exact day in Weekly Review details', async () => {
+    const today = toLocalDateISO(new Date());
+    const week = getWeekDaysISO(today, 0);
+    const mon = week[0]!;
+    const tue = week[1]!;
+
+    const data = seedData(today);
+    data.tasks = [
+      {
+        id: 'multi-day-task',
+        title: 'Write research paper',
+        questId: 'write',
+        elapsedSeconds: 4500,
+        timeByDate: { [mon]: 2700, [tue]: 1800 },
+        done: true,
+        completedOn: tue,
+        scheduledDate: tue,
+      },
+    ];
+    data.activeTimer = { taskId: null, startedAtTimestamp: null };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+    renderAt('/review');
+
+    // Monday shows 45m (partial), Tuesday shows 30m (completed)
+    const monBtn = await screen.findByRole('button', { name: 'Inspect completed work on Mon' });
+    fireEvent.click(monBtn);
+    const monDetails = screen.getByRole('region', { name: 'Completed on Mon' });
+    expect(within(monDetails).getByText('Write research paper')).toBeInTheDocument();
+    expect(within(monDetails).getByText('45m')).toBeInTheDocument();
+    expect(within(monDetails).getByText(/partial/i)).toBeInTheDocument();
+
+    const tueBtn = screen.getByRole('button', { name: 'Inspect completed work on Tue' });
+    fireEvent.click(tueBtn);
+    const tueDetails = screen.getByRole('region', { name: 'Completed on Tue' });
+    expect(within(tueDetails).getByText('Write research paper')).toBeInTheDocument();
+    expect(within(tueDetails).getByText('30m')).toBeInTheDocument();
+    expect(within(tueDetails).queryByText(/partial/i)).not.toBeInTheDocument();
+  });
+
+  it('defaults Overview to Today and isolates KPI and category metrics across Today, This week, and All time', async () => {
+    const today = toLocalDateISO(new Date());
+    const week = getWeekDaysISO(today, 0);
+    const otherSameWeekDay = week.find(d => d !== today)!;
+    const priorWeekDay = addDaysISO(week[0]!, -3);
+
+    const data = seedData(today);
+    data.tasks = [
+      // Multi-day paused task: 30m today, 45m on another day this week (incomplete)
+      {
+        id: 't-multi',
+        title: 'Multi-day work',
+        questId: 'launch',
+        elapsedSeconds: 4500,
+        timeByDate: { [today]: 1800, [otherSameWeekDay]: 2700 },
+        done: false,
+        scheduledDate: today,
+      },
+      // Completed today: 1h on write
+      {
+        id: 't-today-done',
+        title: 'Today done task',
+        questId: 'write',
+        elapsedSeconds: 3600,
+        timeByDate: { [today]: 3600 },
+        done: true,
+        completedOn: today,
+        scheduledDate: today,
+      },
+      // Completed earlier/other day this week: 1h on run
+      {
+        id: 't-week-done',
+        title: 'This week done task',
+        questId: 'run',
+        elapsedSeconds: 3600,
+        timeByDate: { [otherSameWeekDay]: 3600 },
+        done: true,
+        completedOn: otherSameWeekDay,
+        scheduledDate: otherSameWeekDay,
+      },
+      // Completed last week: 2h on launch
+      {
+        id: 't-old-done',
+        title: 'Prior week done task',
+        questId: 'launch',
+        elapsedSeconds: 7200,
+        timeByDate: { [priorWeekDay]: 7200 },
+        done: true,
+        completedOn: priorWeekDay,
+        scheduledDate: priorWeekDay,
+      },
+    ];
+    data.activeTimer = { taskId: null, startedAtTimestamp: null };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+    renderAt('/overview');
+
+    // Defaults to Today
+    const todayTab = await screen.findByRole('button', { name: 'Today' });
+    const weekTab = screen.getByRole('button', { name: 'This week' });
+    const allTab = screen.getByRole('button', { name: 'All time' });
+    expect(todayTab).toHaveAttribute('aria-pressed', 'true');
+    expect(weekTab).toHaveAttribute('aria-pressed', 'false');
+    expect(allTab).toHaveAttribute('aria-pressed', 'false');
+
+    // Today KPIs: 1h 30m (30m launch + 1h write), 1 completed task
+    expect(screen.getByText('Focus hours · today').closest('section')!).toHaveTextContent('1h 30m');
+    expect(screen.getByText('Completed tasks · today').closest('section')!).toHaveTextContent('1');
+
+    // Today category cards show ONLY today's numbers (no week/all-time leak)
+    const launchCard = screen.getByRole('heading', { level: 3, name: 'Launch my idea' }).closest('button')!;
+    const writeCard = screen.getByRole('heading', { level: 3, name: 'Write every week' }).closest('button')!;
+    const runCard = screen.getByRole('heading', { level: 3, name: 'Run a half marathon' }).closest('button')!;
+    expect(launchCard).toHaveTextContent('0 steps completed');
+    expect(launchCard).toHaveTextContent('30m');
+    expect(launchCard).toHaveTextContent('33% of today');
+    expect(writeCard).toHaveTextContent('1 step completed');
+    expect(writeCard).toHaveTextContent('1h 0m');
+    expect(writeCard).toHaveTextContent('67% of today');
+    expect(runCard).toHaveTextContent('0 steps completed');
+    expect(runCard).toHaveTextContent('0m');
+
+    // Switch to This week: 3h 15m (30m + 45m launch, 1h write, 1h run), 2 completed tasks
+    fireEvent.click(weekTab);
+    expect(weekTab).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Focus hours · this week').closest('section')!).toHaveTextContent('3h 15m');
+    expect(screen.getByText('Completed tasks · this week').closest('section')!).toHaveTextContent('2');
+    expect(launchCard).toHaveTextContent('0 steps completed');
+    expect(launchCard).toHaveTextContent('1h 15m');
+    expect(launchCard).toHaveTextContent('of week');
+    expect(runCard).toHaveTextContent('1 step completed');
+    expect(runCard).toHaveTextContent('1h 0m');
+
+    // Switch to All time: 5h 15m (3h 15m + 2h launch last week), 3 completed tasks
+    fireEvent.click(allTab);
+    expect(allTab).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Focus hours · all time').closest('section')!).toHaveTextContent('5h 15m');
+    expect(screen.getByText('Completed tasks · all time').closest('section')!).toHaveTextContent('3');
+    expect(launchCard).toHaveTextContent('1 step completed');
+    expect(launchCard).toHaveTextContent('3h 15m');
+    expect(launchCard).toHaveTextContent('of total');
+  });
+
+  it('enforces the 5-task daily cap across Home, Plan, and Command Palette while allowing Backlog additions and unlocking after completion', async () => {
+    renderAt('/');
+
+    // Seed starts at 4/5 open tasks today
+    expect(await screen.findByLabelText('4 of 5 open tasks today')).toHaveTextContent('4/5');
+
+    // Add 5th task on Home -> hits 5/5 cap
+    const homeInput = screen.getByLabelText('Add quest work');
+    fireEvent.change(homeInput, { target: { value: 'Fifth task today' } });
+    fireEvent.submit(homeInput.closest('form')!);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('5 of 5 open tasks today')).toHaveTextContent('5/5');
+      expect(screen.getByText(/5\/5 open tasks — complete or defer one to add more/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText('Add quest work')).not.toBeInTheDocument();
+
+    // Completed tasks on Home cannot be reopened while Today is at 5/5
+    const reopenChapterBtn = screen.getByRole('button', {
+      name: 'Reopen Read a chapter, take a few notes',
+    });
+    expect(reopenChapterBtn).toBeDisabled();
+
+    // "Add to Backlog" fallback lets the user capture into Backlog without exceeding Today's cap
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Backlog' }));
+    const backlogInput = await screen.findByLabelText('Add task to backlog');
+    fireEvent.change(backlogInput, { target: { value: 'Parked backlog idea' } });
+    fireEvent.submit(backlogInput.closest('form')!);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+      const parked = saved.tasks.find((t: { title: string }) => t.title === 'Parked backlog idea');
+      expect(parked).toBeDefined();
+      expect(parked.scheduledDate).toBeNull();
+    });
+
+    // Command palette offers Backlog fallback when Today is full
+    fireEvent.click(screen.getByRole('button', { name: /Search or jump/i }));
+    const paletteInput = await screen.findByPlaceholderText(
+      'Search tasks, jump to a view, or create a task...',
+    );
+    fireEvent.change(paletteInput, { target: { value: 'Quick palette idea' } });
+    expect(
+      await screen.findByRole('button', {
+        name: /Today full \(5\/5\) — add “Quick palette idea” to Backlog/i,
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+
+    // Completing 1 task unlocks Today back to 4/5 and restores the input
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Fifth task today' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('4 of 5 open tasks today')).toHaveTextContent('4/5');
+      expect(screen.getByLabelText('Add quest work')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Reopen Read a chapter, take a few notes' }),
+      ).not.toBeDisabled();
+    });
+
+    // Re-add a 5th task on Home and verify Plan view shows Day full indicator for Today
+    const unlockedHomeInput = screen.getByLabelText('Add quest work');
+    fireEvent.change(unlockedHomeInput, { target: { value: 'Fill slot five' } });
+    fireEvent.submit(unlockedHomeInput.closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByLabelText('5 of 5 open tasks today')).toHaveTextContent('5/5');
+    });
+    fireEvent.click(screen.getByRole('link', { name: 'Plan' }));
+    expect(await screen.findByText('Day full · 5/5')).toBeInTheDocument();
+  });
+
+  it('manages visually distinct recurring tasks outside the 5-task cap and counts their rough time in Home, Overview, and Weekly Review', async () => {
+    renderAt('/');
+
+    // Fill Today to 5/5 one-time tasks first
+    const homeInput = await screen.findByLabelText('Add quest work');
+    fireEvent.change(homeInput, { target: { value: 'Fifth one-time task' } });
+    fireEvent.submit(homeInput.closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByLabelText('5 of 5 open tasks today')).toHaveTextContent('5/5');
+    });
+
+    // Add a recurring task even while Today is at 5/5 (with a set time of 08:30)
+    fireEvent.click(screen.getByRole('button', { name: 'Add recurring task' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Daily Anki review' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Category'), {
+      target: { value: 'learn' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Set time (optional)'), {
+      target: { value: '08:30' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Rough time (min)'), {
+      target: { value: '30' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add recurring task' }));
+
+    // Recurring task renders inside FIXED / ROUTINES with prominent 08:30 set time while Quest Work remains strictly 5/5
+    const routinesRegion = await screen.findByRole('region', { name: 'Fixed recurring tasks' });
+    expect(within(routinesRegion).getByText('Daily Anki review')).toBeInTheDocument();
+    expect(within(routinesRegion).getByText('08:30')).toBeInTheDocument();
+    expect(within(routinesRegion).getByText('Daily')).toBeInTheDocument();
+    expect(within(routinesRegion).getByText('~30m')).toBeInTheDocument();
+    expect(screen.getByLabelText('5 of 5 open tasks today')).toHaveTextContent('5/5');
+
+    // Plan view displays recurring tasks on every scheduled day column with their set time (08:30) and rough duration
+    fireEvent.click(screen.getByRole('link', { name: 'Plan' }));
+    await screen.findByRole('heading', { level: 1, name: 'Plan the week' });
+    expect(screen.getAllByText('08:30').length).toBe(7); // Daily routine appears on all 7 days of the week
+    expect(screen.getAllByText('Daily Anki review').length).toBe(7);
+    expect(screen.getByText('Day full · 5/5')).toBeInTheDocument();
+
+    // Return to Home and 1-click checkoff logs 30m -> updates Home WorkTracker to 0.5h today
+    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    const homeRoutines = await screen.findByRole('region', { name: 'Fixed recurring tasks' });
+    fireEvent.click(
+      within(homeRoutines).getByRole('button', {
+        name: 'Complete recurring task Daily Anki review',
+      }),
+    );
+    await waitFor(() => {
+      expect(within(homeRoutines).getByText('30m')).toBeInTheDocument();
+      expect(document.querySelector('.today-hours')!).toHaveTextContent('0.5h');
+    });
+
+    // Adjust today's rough time to 45m via the quick rough-time popover
+    fireEvent.click(
+      within(homeRoutines).getByRole('button', {
+        name: 'Adjust rough time for Daily Anki review',
+      }),
+    );
+    const preset45 = await screen.findByRole('button', { name: '45m' });
+    fireEvent.click(preset45);
+    await waitFor(() => {
+      expect(within(homeRoutines).getByText('45m')).toBeInTheDocument();
+      expect(document.querySelector('.today-hours')!).toHaveTextContent('0.8h');
+    });
+
+    // Overview (defaults to Today) reflects the 45m rough time under Keep learning
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
+    const focusTodayCard = (await screen.findByText('Focus hours · today')).closest('section')!;
+    expect(focusTodayCard).toHaveTextContent('45m');
+    const learnCard = screen
+      .getByRole('heading', { level: 3, name: 'Keep learning' })
+      .closest('button')!;
+    expect(learnCard).toHaveTextContent('45m');
+
+    // Weekly Review reflects the recurring task tagged with "recurring" in today's detail drawer
+    fireEvent.click(screen.getByRole('link', { name: 'Review' }));
+    const todayWeekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(new Date());
+    const todayBarBtn = await screen.findByRole('button', {
+      name: `Inspect completed work on ${todayWeekday}`,
+    });
+    fireEvent.click(todayBarBtn);
+    const details = screen.getByRole('region', { name: `Completed on ${todayWeekday}` });
+    expect(within(details).getByText('Daily Anki review')).toBeInTheDocument();
+    expect(within(details).getByText(/recurring/i)).toBeInTheDocument();
+    expect(within(details).getByText('45m')).toBeInTheDocument();
+  });
+
+  it('creates Every-2-days anchored routines and allows completing off-day routines early without breaking the sequence', async () => {
+    const today = toLocalDateISO(new Date());
+    const yesterday = addDaysISO(today, -1);
+
+    renderAt('/');
+
+    // Add an Every-2-days routine anchored to yesterday -> Today is an off-day, Tomorrow is scheduled
+    fireEvent.click(await screen.findByRole('button', { name: 'Add recurring task' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Strength training' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Rough time (min)'), {
+      target: { value: '60' },
+    });
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Every N' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Every 2 days' }));
+    fireEvent.change(within(dialog).getByLabelText('Anchor date'), {
+      target: { value: yesterday },
+    });
+    expect(within(dialog).getByText(/Sequence:/i)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add recurring task' }));
+
+    // On Home, Strength training sits inside the collapsible Off-day routines drawer (not scheduled today)
+    const routinesRegion = await screen.findByRole('region', { name: 'Fixed recurring tasks' });
+    const offDayToggle = within(routinesRegion).getByRole('button', {
+      name: /Off-day routines · 1/i,
+    });
+    expect(offDayToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(offDayToggle);
+
+    expect(within(routinesRegion).getByText('Strength training')).toBeInTheDocument();
+    expect(within(routinesRegion).getByText('Every 2 days')).toBeInTheDocument();
+
+    // Completing early today credits 1.0h to Today and labels it "Early · off-day" without changing anchor date
+    fireEvent.click(
+      within(routinesRegion).getByRole('button', {
+        name: 'Complete recurring task Strength training early today',
+      }),
+    );
+    await waitFor(() => {
+      expect(within(routinesRegion).getByText('Early · off-day')).toBeInTheDocument();
+      expect(document.querySelector('.today-hours')!).toHaveTextContent('1.0h');
+    });
+
+    // Verify stored anchor date is untouched (still yesterday)
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.routines[0].schedule).toEqual({
+      type: 'interval',
+      every: 2,
+      unit: 'days',
+      startDate: yesterday,
+    });
+
+    // In Plan, Today shows the Early checkoff while the rest of the anchored sequence stays intact
+    fireEvent.click(screen.getByRole('link', { name: 'Plan' }));
+    await screen.findByRole('heading', { level: 1, name: 'Plan the week' });
+    expect(screen.getByText('Early')).toBeInTheDocument();
+    // Appears at least 2+ times in the current week (today's early log + scheduled anchored days)
+    expect(screen.getAllByText('Strength training').length).toBeGreaterThanOrEqual(2);
+  });
+});

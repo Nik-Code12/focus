@@ -1,0 +1,28 @@
+{
+  "name": "Focus",
+  "short_name": "Focus",
+  "description": "An intentional workspace for your quests, weekly planning, and focused progress.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f1f4f9",
+  "theme_color": "#f1f4f9",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/focus-icon.ico",
+      "sizes": "256x256 64x64 48x48 32x32 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}
