@@ -1297,7 +1297,7 @@ export type InlineQuestTagResult = {
 };
 
 /**
- * Parse an inline `#tag` (e.g. `#acad`, `#skill`, `#career`, `#body`) against active quests.
+ * Parse an inline `#tag` (e.g. `#work`, `#health`) against active quests.
  * Matches quest name prefixes or word prefixes case-insensitively, returning the matched quest
  * and the title with matched `#tag` tokens stripped.
  */

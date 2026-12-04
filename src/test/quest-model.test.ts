@@ -272,9 +272,9 @@ describe('Focus execution rules', () => {
 
   it('computes open-ended cumulative done counts and relative effort shares cleanly without NaN', () => {
     const quests = [
-      { id: 'q1', name: 'Skill Stack', color: 'rose' as const, archived: false },
-      { id: 'q2', name: 'Career & Capital', color: 'violet' as const, archived: false },
-      { id: 'q3', name: 'Academics', color: 'teal' as const, archived: false },
+      { id: 'q1', name: 'Quest Alpha', color: 'rose' as const, archived: false },
+      { id: 'q2', name: 'Quest Beta', color: 'violet' as const, archived: false },
+      { id: 'q3', name: 'Quest Gamma', color: 'teal' as const, archived: false },
     ];
 
     // All zeros: 0% width, no NaN
@@ -322,8 +322,8 @@ describe('Focus execution rules', () => {
     const legacyPayload = {
       version: 5,
       quests: [
-        { id: 'launch', name: 'Skill Stack', color: 'rose', target: 10, targetSteps: 10, archived: false },
-        { id: 'write', name: 'Career & Capital', color: 'violet', target: 7, archived: false },
+        { id: 'launch', name: 'Quest Alpha', color: 'rose', target: 10, targetSteps: 10, archived: false },
+        { id: 'write', name: 'Quest Beta', color: 'violet', target: 7, archived: false },
       ],
       tasks: [
         { id: 't1', title: 'Ship v1', questId: 'launch', elapsedSeconds: 1200, done: true, scheduledDate: '2026-11-19' },
@@ -338,7 +338,7 @@ describe('Focus execution rules', () => {
     const firstQuest = normalized!.quests[0]!;
     expect(firstQuest).toEqual({
       id: 'launch',
-      name: 'Skill Stack',
+      name: 'Quest Alpha',
       color: 'rose',
       archived: false,
     });
@@ -351,13 +351,13 @@ describe('Focus execution rules', () => {
   it('computes weekly review metrics, bounded week history, and reflection persistence cleanly', () => {
     const todayISO = '2026-11-28'; // Saturday in week 2026-11-23 .. 2026-11-29
     const quests = [
-      { id: 'run', name: 'Academics', color: 'teal' as const, archived: false },
-      { id: 'write', name: 'Career & Capital', color: 'violet' as const, archived: false },
+      { id: 'run', name: 'Quest Gamma', color: 'teal' as const, archived: false },
+      { id: 'write', name: 'Quest Beta', color: 'violet' as const, archived: false },
     ];
     const tasks = [
       {
         id: 'w1-a',
-        title: 'Statistik HÜ',
+        title: 'Sample task 1',
         questId: 'run',
         elapsedSeconds: 3600,
         completedOn: '2026-11-19',
@@ -366,7 +366,7 @@ describe('Focus execution rules', () => {
       },
       {
         id: 'w2-a',
-        title: 'Konzeptueller Entwurf',
+        title: 'Sample task 2',
         questId: 'run',
         elapsedSeconds: 7200,
         completedOn: '2026-11-23',
@@ -375,7 +375,7 @@ describe('Focus execution rules', () => {
       },
       {
         id: 'w2-b',
-        title: 'Career Outreach',
+        title: 'Sample task 3',
         questId: 'write',
         elapsedSeconds: 1800,
         completedOn: '2026-11-25',
@@ -420,7 +420,7 @@ describe('Focus execution rules', () => {
     expect(review.activeDaysCount).toBe(3); // Mon, Wed, Sat
     expect(review.dailyAverageSeconds).toBe(Math.round(14000 / 6));
     expect(review.peakDay?.dateISO).toBe('2026-11-23');
-    expect(review.questBreakdown[0]?.name).toBe('Academics');
+    expect(review.questBreakdown[0]?.name).toBe('Quest Gamma');
     expect(review.questBreakdown[0]?.sharePercent).toBeCloseTo((12200 / 14000) * 100);
     expect(review.fourWeekAverageSeconds).toBe(Math.round((14000 + 3600) / 4));
 
@@ -577,34 +577,34 @@ describe('Pairwise daily ranking engine', () => {
 
   it('parses inline #tag quest shortcuts case-insensitively and strips matched tags', () => {
     const quests = [
-      { id: 'acad', name: 'Academics', color: 'teal' as const, archived: false },
-      { id: 'skill', name: 'Skill Stack', color: 'rose' as const, archived: false },
-      { id: 'career', name: 'Career & Capital', color: 'violet' as const, archived: false },
-      { id: 'body', name: 'Body & Energy', color: 'green' as const, archived: false },
-      { id: 'old', name: 'Legacy Hobby', color: 'glacier' as const, archived: true },
+      { id: 'gamma', name: 'Quest Gamma', color: 'teal' as const, archived: false },
+      { id: 'alpha', name: 'Quest Alpha', color: 'rose' as const, archived: false },
+      { id: 'beta', name: 'Quest Beta', color: 'violet' as const, archived: false },
+      { id: 'delta', name: 'Quest Delta', color: 'green' as const, archived: false },
+      { id: 'old', name: 'Archived Quest', color: 'glacier' as const, archived: true },
     ];
 
-    expect(parseInlineQuestTag('Read paper #acad', quests)).toEqual({
+    expect(parseInlineQuestTag('Read notes #gam', quests)).toEqual({
       quest: quests[0],
-      cleanTitle: 'Read paper',
+      cleanTitle: 'Read notes',
     });
-    expect(parseInlineQuestTag('#SKILL Build TypeScript parser', quests)).toEqual({
+    expect(parseInlineQuestTag('#ALPHA Build TypeScript parser', quests)).toEqual({
       quest: quests[1],
       cleanTitle: 'Build TypeScript parser',
     });
-    expect(parseInlineQuestTag('Prep #career outreach today', quests)).toEqual({
+    expect(parseInlineQuestTag('Prep #beta follow-up today', quests)).toEqual({
       quest: quests[2],
-      cleanTitle: 'Prep outreach today',
+      cleanTitle: 'Prep follow-up today',
     });
-    expect(parseInlineQuestTag('Evening run #body', quests)).toEqual({
+    expect(parseInlineQuestTag('Evening run #delta', quests)).toEqual({
       quest: quests[3],
       cleanTitle: 'Evening run',
     });
 
     // Ignores archived quests and preserves unmatched tags / C# syntax
-    expect(parseInlineQuestTag('Practice #legacy', quests)).toEqual({
+    expect(parseInlineQuestTag('Practice #archived', quests)).toEqual({
       quest: null,
-      cleanTitle: 'Practice #legacy',
+      cleanTitle: 'Practice #archived',
     });
     expect(parseInlineQuestTag('Fix issue #42 in C# parser', quests)).toEqual({
       quest: null,
@@ -704,14 +704,14 @@ describe('Pairwise daily ranking engine', () => {
     // Adding recurring routines succeeds even while Today is 5/5 and never affects the cap
     d = actions.addRoutine(d, {
       id: 'r-anki',
-      title: 'Daily Anki review',
+      title: 'Routine A',
       questId: 'learn',
       schedule: { type: 'weekdays' },
       estimatedMinutes: 30,
     });
     d = actions.addRoutine(d, {
       id: 'r-stretch',
-      title: 'Mobility routine',
+      title: 'Routine B',
       questId: 'run',
       schedule: { type: 'days', days: [1, 3, 5] },
       estimatedMinutes: 15,
@@ -746,7 +746,7 @@ describe('Pairwise daily ranking engine', () => {
     const review = computeWeeklyReview(d.tasks, d.quests, week[0]!, 20, thuISO, 4, d.routines);
     expect(review.totalSeconds).toBe(4500);
     const thuSummary = review.days.find(day => day.dateISO === thuISO)!;
-    expect(thuSummary.taskEntries.some(e => e.isRoutine && e.title === 'Daily Anki review' && e.secondsOnDay === 2700)).toBe(true);
+    expect(thuSummary.taskEntries.some(e => e.isRoutine && e.title === 'Routine A' && e.secondsOnDay === 2700)).toBe(true);
 
     // Unchecking Thu reverts only Thu while preserving Wed
     d = actions.toggleRoutineDone(d, 'r-anki', thuISO);
@@ -766,7 +766,7 @@ describe('Pairwise daily ranking engine', () => {
 
     d = actions.addRoutine(d, {
       id: 'r-morning',
-      title: 'Morning pages',
+      title: 'Routine C',
       questId: 'write',
       schedule: { type: 'daily' },
       scheduledTime: '07:15',
@@ -795,7 +795,7 @@ describe('Pairwise daily ranking engine', () => {
     let d = seedData(mon);
     d = actions.addRoutine(d, {
       id: 'r-e2d',
-      title: 'Strength training',
+      title: 'Routine D',
       questId: 'run',
       schedule: { type: 'interval', every: 2, unit: 'days', startDate: mon },
       scheduledTime: '18:00',
@@ -803,14 +803,14 @@ describe('Pairwise daily ranking engine', () => {
     });
     d = actions.addRoutine(d, {
       id: 'r-e3d',
-      title: 'Deep review',
+      title: 'Routine E',
       questId: 'learn',
       schedule: { type: 'interval', every: 3, unit: 'days', startDate: mon },
       estimatedMinutes: 30,
     });
     d = actions.addRoutine(d, {
       id: 'r-monthly',
-      title: 'Monthly finance check',
+      title: 'Routine F',
       questId: 'launch',
       schedule: { type: 'interval', every: 1, unit: 'months', startDate: '2026-01-31' },
       estimatedMinutes: 60,
@@ -839,7 +839,7 @@ describe('Pairwise daily ranking engine', () => {
     expect(isRoutineScheduledOnDate(monthly, '2026-02-28')).toBe(true);
     expect(isRoutineScheduledOnDate(monthly, '2026-03-31')).toBe(true);
 
-    // Doing Strength training early on Tuesday (an off-day) credits Tuesday WITHOUT shifting the Mon/Wed/Fri anchor!
+    // Doing Routine D early on Tuesday (an off-day) credits Tuesday WITHOUT shifting the Mon/Wed/Fri anchor!
     d = actions.toggleRoutineDone(d, 'r-e2d', tue);
     expect(hoursFor(d.tasks, [tue], d.activeTimer, 0, d.routines)).toBeCloseTo(0.75);
     expect(hoursFor(d.tasks, [wed], d.activeTimer, 0, d.routines)).toBe(0);

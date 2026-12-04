@@ -214,7 +214,7 @@ export function RoutineDialog({
               autoFocus
               value={title}
               onChange={e => setTitle(e.target.value)}
-              placeholder="e.g. Daily Anki review, Morning run"
+              placeholder="e.g. Morning walk, Weekly review"
             />
           </label>
           <div className="menu-row">
