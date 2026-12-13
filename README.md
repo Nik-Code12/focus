@@ -1,5 +1,8 @@
 # Focus
 
+> [!NOTE]
+> **Status: In Active Development** — Focus is still a work in progress. Features, UI details, and local data structures may continue to evolve as development continues.
+
 A calm, local-first desktop and web workspace for quests, weekly planning, recurring routines, and deep focus.
 
 Built around intentional constraints: organize long-term work into **Quests**, cap daily one-time tasks at **5 per day** with an unlimited backlog, order your day with a quick pairwise duel, track exact deep-work time with a wall-clock stopwatch, and reflect every week — all stored locally on your machine with zero accounts or cloud lock-in.
