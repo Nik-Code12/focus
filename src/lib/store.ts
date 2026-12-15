@@ -6,12 +6,15 @@ import {
   DEFAULT_ROUTINE_MINUTES,
   DEFAULT_SETTINGS,
   DEFAULT_WEEKLY_FLOOR_GOAL,
+  dayStartHourOf,
+  focusDayISO,
   getTaskTimeByDate,
   getWeekStartISO,
   isValidDateISO,
   isValidTimeHHMM,
   MAX_NORTH_STARS,
   mergeTimeByDate,
+  normalizeDayStartHour,
   questColors,
   reconcileTimeByDate,
   seedData,
@@ -146,7 +149,10 @@ function normalizeDailyReviews(raw: unknown): Record<string, DailyReviewEntry> |
 function normalizeSettings(raw: unknown): FocusSettings | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const s = raw as Partial<FocusSettings>;
-  return { sound: s.sound === undefined ? DEFAULT_SETTINGS.sound : Boolean(s.sound) };
+  return {
+    sound: s.sound === undefined ? DEFAULT_SETTINGS.sound : Boolean(s.sound),
+    dayStartHour: normalizeDayStartHour(s.dayStartHour),
+  };
 }
 
 function normalizeTimeByDate(raw: unknown): Record<string, number> | undefined {
@@ -359,15 +365,20 @@ export function rolloverTasks(data: QuestData, todayISO: string): QuestData {
   };
 }
 
-export function parseAndNormalizeData(
-  raw: unknown,
-  todayISO: string = toLocalDateISO(),
-): QuestData | null {
+/**
+ * Normalize raw stored data and bring it up to `todayISO` (rollover + First Move).
+ * When `todayISO` is omitted it is derived from the current time and the data's own
+ * day-start hour, so the caller doesn't need the settings before the data is loaded.
+ */
+export function parseAndNormalizeData(raw: unknown, todayArg?: string): QuestData | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Partial<QuestData>;
   if (!Array.isArray(candidate.tasks) || !Array.isArray(candidate.quests)) {
     return null;
   }
+  const settings = normalizeSettings(candidate.settings);
+  const todayISO =
+    todayArg ?? focusDayISO(Date.now(), settings?.dayStartHour ?? DEFAULT_SETTINGS.dayStartHour);
 
   const quests = candidate.quests
     .map(q => normalizeQuest(q))
@@ -384,7 +395,6 @@ export function parseAndNormalizeData(
 
   const weeklyReviews = normalizeWeeklyReviews(candidate.weeklyReviews);
   const dailyReviews = normalizeDailyReviews(candidate.dailyReviews);
-  const settings = normalizeSettings(candidate.settings);
   const dailyFloorGoal =
     typeof candidate.dailyFloorGoal === 'number' &&
     Number.isFinite(candidate.dailyFloorGoal) &&
@@ -418,7 +428,25 @@ export function parseAndNormalizeData(
     ...(settings ? { settings } : {}),
   };
 
-  return promoteFirstMove(rolloverTasks(normalized, todayISO), todayISO);
+  return beginDay(normalized, todayISO);
+}
+
+/**
+ * Bring data up to `todayISO`: roll unfinished past tasks into today, load yesterday's locked
+ * #1 First Move into the Focus Pod, and if the pod would otherwise be empty, load today's top
+ * task. Runs on load and whenever the running app crosses into a new Focus day.
+ */
+export function beginDay(data: QuestData, todayISO: string): QuestData {
+  let next = promoteFirstMove(rolloverTasks(data, todayISO), todayISO);
+  if (next.activeTimer.startedAtTimestamp === null) {
+    const activeId = next.activeTimer.taskId;
+    const hasOpenActive = Boolean(activeId) && next.tasks.some(t => t.id === activeId && !t.done);
+    if (!hasOpenActive) {
+      const top = next.tasks.find(t => !t.done && t.scheduledDate === todayISO);
+      if (top) next = { ...next, activeTimer: { taskId: top.id, startedAtTimestamp: null } };
+    }
+  }
+  return next;
 }
 
 /**
@@ -438,19 +466,22 @@ export function promoteFirstMove(data: QuestData, todayISO: string): QuestData {
   return { ...data, activeTimer: { taskId: firstMoveId, startedAtTimestamp: null } };
 }
 
-export function loadData(todayISO: string = toLocalDateISO()): QuestData {
-  if (typeof window === 'undefined') return seedData(todayISO);
+export function loadData(todayISO?: string): QuestData {
+  if (typeof window === 'undefined') {
+    return seedData(todayISO ?? focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour));
+  }
   try {
     for (const key of LEGACY_KEYS) {
       window.localStorage.removeItem(key);
     }
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return seedData(todayISO);
+    const seedDay = todayISO ?? focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour);
+    if (!raw) return seedData(seedDay);
     const parsed = JSON.parse(raw) as QuestData;
-    if (parsed?.version !== 5) return seedData(todayISO);
-    return parseAndNormalizeData(parsed, todayISO) ?? seedData(todayISO);
+    if (parsed?.version !== 5) return seedData(seedDay);
+    return parseAndNormalizeData(parsed, todayISO) ?? seedData(seedDay);
   } catch {
-    return seedData(todayISO);
+    return seedData(todayISO ?? focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour));
   }
 }
 
@@ -533,9 +564,7 @@ export type DiskSyncResult =
   /** The disk API exists but the file could not be read: never write over it. */
   | { status: 'error'; message: string };
 
-export async function syncWithDiskOnStartup(
-  todayISO: string = toLocalDateISO(),
-): Promise<DiskSyncResult> {
+export async function syncWithDiskOnStartup(todayISO?: string): Promise<DiskSyncResult> {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
     return { status: 'unavailable' };
   }
@@ -575,7 +604,7 @@ function commitTimer(data: QuestData, now: number): QuestData {
   const { taskId, startedAtTimestamp } = data.activeTimer;
   if (!taskId || startedAtTimestamp === null) return data;
 
-  const deltaByDate = splitIntervalByLocalDate(startedAtTimestamp, now);
+  const deltaByDate = splitIntervalByLocalDate(startedAtTimestamp, now, dayStartHourOf(data));
   const deltaSeconds = sumTimeByDate(deltaByDate);
 
   return {
@@ -612,6 +641,10 @@ export const actions = {
     return rolloverTasks(data, todayISO);
   },
 
+  beginDay(data: QuestData, todayISO: string): QuestData {
+    return beginDay(data, todayISO);
+  },
+
   toggleTimer(data: QuestData, id: string, now: number): QuestData {
     const running = data.activeTimer.startedAtTimestamp !== null;
     if (data.activeTimer.taskId === id && running) {
@@ -639,7 +672,7 @@ export const actions = {
     if (task.done && !canScheduleOpenTaskOnDate(data.tasks, task.scheduledDate, task.id)) {
       return data;
     }
-    const completedDateISO = toLocalDateISO(new Date(now));
+    const completedDateISO = focusDayISO(now, dayStartHourOf(data));
     let next = data.activeTimer.taskId === id ? commitTimer(data, now) : data;
     next = {
       ...next,
@@ -719,7 +752,7 @@ export const actions = {
       next = { ...data, activeTimer: { taskId: id, startedAtTimestamp: now } };
     }
 
-    const todayISO = toLocalDateISO(new Date(now));
+    const todayISO = focusDayISO(now, dayStartHourOf(data));
 
     return {
       ...next,
@@ -1014,7 +1047,8 @@ export const actions = {
   },
 
   setSettings(data: QuestData, patch: Partial<FocusSettings>): QuestData {
-    return { ...data, settings: { ...DEFAULT_SETTINGS, ...(data.settings ?? {}), ...patch } };
+    const merged = { ...DEFAULT_SETTINGS, ...(data.settings ?? {}), ...patch };
+    return { ...data, settings: { ...merged, dayStartHour: normalizeDayStartHour(merged.dayStartHour) } };
   },
 
   /**
@@ -1028,7 +1062,7 @@ export const actions = {
     now: number,
   ): QuestData {
     if (!isValidDateISO(dateISO)) return data;
-    const todayISO = toLocalDateISO(new Date(now));
+    const todayISO = focusDayISO(now, dayStartHourOf(data));
     const existing = data.dailyReviews?.[dateISO];
     const nextRating =
       patch.rating === null

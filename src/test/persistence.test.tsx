@@ -10,12 +10,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuestProvider } from '@/components/quest-state';
 import { HomeView, WorkspaceHeader } from '@/components/quest-workspace';
-import { initialQuests, toLocalDateISO, type QuestData } from '@/lib/quest-model';
+import { DEFAULT_SETTINGS, focusDayISO, initialQuests, type QuestData } from '@/lib/quest-model';
 import {
   saveDiskData,
   setDiskWritesEnabled,
   syncWithDiskOnStartup,
 } from '@/lib/store';
+
+/** The app's "today": the Focus day under the default day-start hour (not the calendar date). */
+const appToday = () => focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour);
 
 type FakeResponse = {
   ok: boolean;
@@ -111,7 +114,7 @@ afterEach(() => {
 });
 
 describe('syncWithDiskOnStartup', () => {
-  const today = toLocalDateISO();
+  const today = appToday();
 
   it('classifies the disk read so only a real read unlocks writes', async () => {
     installFetch(async () => jsonResponse(404, {}));
@@ -142,7 +145,7 @@ describe('syncWithDiskOnStartup', () => {
 });
 
 describe('saveDiskData', () => {
-  const today = toLocalDateISO();
+  const today = appToday();
 
   it('writes nothing while disk writes are disabled', () => {
     const mock = installFetch(async () => jsonResponse(200, { ok: true }));
@@ -170,7 +173,7 @@ describe('saveDiskData', () => {
 });
 
 describe('QuestProvider disk hydration', () => {
-  const today = toLocalDateISO();
+  const today = appToday();
 
   it('replays changes made before the disk copy loads instead of dropping either side', async () => {
     const get = deferred<FakeResponse>();

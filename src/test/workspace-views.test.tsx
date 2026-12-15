@@ -25,9 +25,13 @@ import {
   formatWeekHeading,
   getWeekDaysISO,
   seedData,
-  toLocalDateISO,
+  DEFAULT_SETTINGS,
+  focusDayISO,
 } from '@/lib/quest-model';
 import { STORAGE_KEY } from '@/lib/store';
+
+/** The app's "today": the Focus day under the default day-start hour (not the calendar date). */
+const appToday = () => focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour);
 
 function renderAt(path: string) {
   const rootRoute = createRootRoute({
@@ -72,7 +76,7 @@ describe('Focus workspace views', () => {
   });
 
   it('renders Focus brand logo, hides unstarted card time pills, jumps to Focus on Play, and logs hours only on Complete', async () => {
-    const todayISO = toLocalDateISO(new Date());
+    const todayISO = appToday();
 
     const { router } = renderAt('/');
 
@@ -119,7 +123,7 @@ describe('Focus workspace views', () => {
   });
 
   it('reorders tasks via drag-and-drop on Home and moves tasks across days and weeks in Plan', async () => {
-    const todayISO = toLocalDateISO(new Date());
+    const todayISO = appToday();
     const currentWeek = getWeekDaysISO(todayISO, 0);
     const nextWeek = getWeekDaysISO(todayISO, 1);
 
@@ -201,7 +205,7 @@ describe('Focus workspace views', () => {
   });
 
   it('enforces 3 North Star slots, syncs across views, and adds today tasks inline from North Stars view', async () => {
-    const todayISO = toLocalDateISO(new Date());
+    const todayISO = appToday();
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     renderAt('/quests');
@@ -325,7 +329,7 @@ describe('Focus workspace views', () => {
   });
 
   it('inspects every completed task for a day, toggles details closed, and clears inspection when switching weeks', async () => {
-    const today = toLocalDateISO(new Date());
+    const today = appToday();
     const monday = getWeekDaysISO(today, 0)[0];
     if (!monday) throw new Error('Expected Monday');
     const data = seedData(today);
@@ -396,7 +400,7 @@ describe('Focus workspace views', () => {
   });
 
   it('ranks Today tasks via A-vs-B Quick Rank, moves #1 to top & Focus Pod, and defers to tomorrow', async () => {
-    const todayISO = toLocalDateISO(new Date());
+    const todayISO = appToday();
     renderAt('/');
 
     // Today's pending tasks show #1..#4 rank badges and the Decide #1 button
@@ -450,7 +454,7 @@ describe('Focus workspace views', () => {
   });
 
   it('hides completed tasks in Plan behind collapsible drawers, supports Show done, and toggles FLOOR / DONE on Home', async () => {
-    const todayISO = toLocalDateISO(new Date());
+    const todayISO = appToday();
     const week = getWeekDaysISO(todayISO, 0);
     const mon = week[0]!;
     const tue = week[1]!;
@@ -551,7 +555,7 @@ describe('Focus workspace views', () => {
   });
 
   it('shows the floating Backlog / Next week drop dock while dragging in Plan and supports 1-click TaskMenu quick-moves', async () => {
-    const todayISO = toLocalDateISO(new Date());
+    const todayISO = appToday();
     const tomorrowISO = addDaysISO(todayISO, 1);
 
     renderAt('/plan');
@@ -622,7 +626,7 @@ describe('Focus workspace views', () => {
   });
 
   it('supports frosted North Star picker, expand-on-focus in Plan, inline #tags, and 1-click badge editing', async () => {
-    const todayISO = toLocalDateISO(new Date());
+    const todayISO = appToday();
     const tomorrowISO = addDaysISO(todayISO, 1);
 
     renderAt('/plan');
@@ -690,7 +694,7 @@ describe('Focus workspace views', () => {
   });
 
   it('displays multi-day paused and completed work per exact day in Weekly Review details', async () => {
-    const today = toLocalDateISO(new Date());
+    const today = appToday();
     const week = getWeekDaysISO(today, 0);
     const mon = week[0]!;
     const tue = week[1]!;
@@ -730,7 +734,7 @@ describe('Focus workspace views', () => {
   });
 
   it('defaults Overview to Today and isolates KPI and category metrics across Today, This week, and All time', async () => {
-    const today = toLocalDateISO(new Date());
+    const today = appToday();
     const week = getWeekDaysISO(today, 0);
     const otherSameWeekDay = week.find(d => d !== today)!;
     const priorWeekDay = addDaysISO(week[0]!, -3);
@@ -996,7 +1000,7 @@ describe('Focus workspace views', () => {
   });
 
   it('creates Every-2-days anchored routines and allows completing off-day routines early without breaking the sequence', async () => {
-    const today = toLocalDateISO(new Date());
+    const today = appToday();
     const yesterday = addDaysISO(today, -1);
 
     renderAt('/');

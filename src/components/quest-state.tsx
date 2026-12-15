@@ -4,6 +4,8 @@ import {
   computeDayScorecard,
   DEFAULT_DAILY_FLOOR_GOAL,
   DEFAULT_SETTINGS,
+  dayStartHourOf,
+  focusDayISO,
   formatDurationHM,
   getWeekDaysISO,
   hoursFor,
@@ -12,7 +14,6 @@ import {
   MAX_NORTH_STARS,
   openTasksCountForDate,
   seedData,
-  toLocalDateISO,
   type FocusSettings,
   type QuestColor,
   type QuestData,
@@ -50,7 +51,9 @@ import {
 import { getFocusDesktop } from '@/lib/desktop-bridge';
 
 function useQuestState() {
-  const [todayISO, setTodayISO] = useState(() => toLocalDateISO());
+  const [todayISO, setTodayISO] = useState(() =>
+    focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour),
+  );
   const [data, setData] = useState<QuestData>(() => seedData(todayISO));
   const [now, setNow] = useState(() => Date.now());
   const [rankDialogOpen, setRankDialogOpen] = useState(false);
@@ -64,6 +67,9 @@ function useQuestState() {
   todayRef.current = todayISO;
   const dataRef = useRef(data);
   dataRef.current = data;
+  const dayStartHour = dayStartHourOf(data);
+  const dayStartRef = useRef(dayStartHour);
+  dayStartRef.current = dayStartHour;
   // Every change made before the disk copy is loaded is recorded here and replayed on
   // top of the disk data once it arrives, so neither the disk data nor the change is lost.
   // null once the disk copy is authoritative (or there is no disk).
@@ -123,17 +129,18 @@ function useQuestState() {
   }, []);
 
   useEffect(() => {
-    const clientToday = toLocalDateISO();
+    const localLoaded = loadData();
+    const clientToday = focusDayISO(Date.now(), dayStartHourOf(localLoaded));
     todayRef.current = clientToday;
     setTodayISO(clientToday);
-    const localLoaded = loadData(clientToday);
     setData(localLoaded);
     saveLocalData(localLoaded);
     setNow(Date.now());
 
     setDiskWriteListener(ok => setDiskWriteFailed(!ok));
     let cancelled = false;
-    void syncWithDiskOnStartup(clientToday).then(result => {
+    // No date passed: the disk data's own day-start setting decides what "today" is.
+    void syncWithDiskOnStartup().then(result => {
       if (!cancelled) applyDiskResult(result);
     });
     return () => {
@@ -150,7 +157,7 @@ function useQuestState() {
       return;
     }
     setDiskStatus('pending');
-    void syncWithDiskOnStartup(todayRef.current).then(applyDiskResult);
+    void syncWithDiskOnStartup().then(applyDiskResult);
   }, [applyDiskResult]);
 
   /** Record a change for replay while the disk copy is not loaded yet. */
@@ -160,20 +167,33 @@ function useQuestState() {
 
   const running = data.activeTimer.startedAtTimestamp !== null;
 
+  /**
+   * Switch to a new Focus day when the clock (or the day-start setting) says so: roll
+   * unfinished tasks forward and load yesterday's locked #1 First Move into the Focus Pod,
+   * exactly as a fresh launch would. This is what runs overnight while Focus sits in the tray.
+   */
+  const checkDay = useCallback((currentNow: number) => {
+    const nextToday = focusDayISO(currentNow, dayStartRef.current);
+    if (nextToday === todayRef.current) return;
+    todayRef.current = nextToday;
+    setTodayISO(nextToday);
+    setData(d => {
+      const next = actions.beginDay(d, nextToday);
+      if (next !== d) saveData(next);
+      return next;
+    });
+  }, []);
+
+  // Data loaded or the day-start setting changed: re-evaluate which day it is.
+  useEffect(() => {
+    checkDay(Date.now());
+  }, [dayStartHour, checkDay]);
+
   useEffect(() => {
     const syncClock = () => {
       const currentNow = Date.now();
       setNow(currentNow);
-      const nextToday = toLocalDateISO(new Date(currentNow));
-      if (nextToday !== todayRef.current) {
-        todayRef.current = nextToday;
-        setTodayISO(nextToday);
-        setData(d => {
-          const next = actions.rolloverTasks(d, nextToday);
-          if (next !== d) saveData(next);
-          return next;
-        });
-      }
+      checkDay(currentNow);
     };
 
     const intervalMs = running ? 250 : 30_000;
@@ -189,7 +209,7 @@ function useQuestState() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', syncClock);
     };
-  }, [running]);
+  }, [running, checkDay]);
 
   const apply = useCallback((fn: (d: QuestData, at: number) => QuestData) => {
     const at = Date.now();

@@ -110,6 +110,12 @@ export type DailyReviewEntry = {
 
 export type FocusSettings = {
   sound: boolean;
+  /**
+   * Hour (0-6) at which a new Focus day begins. Work, completions and closeouts before this
+   * hour count toward the previous day, so a late-night session or closeout lands on the day
+   * it belongs to. 0 = midnight.
+   */
+  dayStartHour: number;
 };
 
 export type QuestData = {
@@ -130,7 +136,9 @@ export type QuestData = {
 export const DEFAULT_WEEKLY_FLOOR_GOAL = 20;
 export const DEFAULT_DAILY_FLOOR_GOAL = 3;
 export const MAX_NORTH_STARS = 3;
-export const DEFAULT_SETTINGS: FocusSettings = { sound: true };
+export const MAX_DAY_START_HOUR = 6;
+export const DEFAULT_DAY_START_HOUR = 4;
+export const DEFAULT_SETTINGS: FocusSettings = { sound: true, dayStartHour: DEFAULT_DAY_START_HOUR };
 export const MAX_OPEN_TASKS_PER_DAY = 5;
 export const DEFAULT_ROUTINE_MINUTES = 20;
 
@@ -363,6 +371,30 @@ export function toLocalDateISO(date: Date = new Date()): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/** Clamp any value to a valid day-start hour (integer 0..MAX_DAY_START_HOUR). */
+export function normalizeDayStartHour(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_DAY_START_HOUR;
+  return Math.min(MAX_DAY_START_HOUR, Math.max(0, Math.floor(value)));
+}
+
+/** The day-start hour stored in `data` (or the default). */
+export function dayStartHourOf(data: Pick<QuestData, 'settings'>): number {
+  return normalizeDayStartHour(data.settings?.dayStartHour);
+}
+
+/**
+ * The Focus day a moment belongs to: its local calendar date, or the previous date when the
+ * moment falls before `dayStartHour` (e.g. 01:30 with a 4:00 day start counts as yesterday).
+ */
+export function focusDayISO(at: Date | number = new Date(), dayStartHour: number = 0): string {
+  const d = typeof at === 'number' ? new Date(at) : at;
+  const hour = normalizeDayStartHour(dayStartHour);
+  if (hour > 0 && d.getHours() < hour) {
+    return toLocalDateISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12));
+  }
+  return toLocalDateISO(d);
 }
 
 /** Validate a YYYY-MM-DD calendar date string without timezone drift. */
@@ -629,17 +661,19 @@ export function liveElapsedSeconds(task: Task, timer: ActiveTimer, now: number):
 }
 
 /**
- * Split a wall-clock interval `[startMs, endMs]` across local calendar day boundaries.
- * Returns a map of `'YYYY-MM-DD' -> seconds` whose values sum exactly to
- * `Math.max(0, Math.floor((endMs - startMs) / 1000))`.
+ * Split a wall-clock interval `[startMs, endMs]` across Focus day boundaries (local midnight,
+ * or `dayStartHour` o'clock when the day starts later). Returns a map of `'YYYY-MM-DD' -> seconds`
+ * whose values sum exactly to `Math.max(0, Math.floor((endMs - startMs) / 1000))`.
  */
 export function splitIntervalByLocalDate(
   startMs: number,
   endMs: number,
+  dayStartHour: number = 0,
 ): Record<string, number> {
   const totalSeconds = Math.max(0, Math.floor((endMs - startMs) / 1000));
   if (totalSeconds <= 0) return {};
 
+  const hour = normalizeDayStartHour(dayStartHour);
   const result: Record<string, number> = {};
   const effectiveEnd = startMs + totalSeconds * 1000;
   let cursor = startMs;
@@ -647,23 +681,23 @@ export function splitIntervalByLocalDate(
   let guard = 0;
 
   while (remaining > 0 && guard < 400) {
-    const d = new Date(cursor);
-    const dateISO = toLocalDateISO(d);
-    const nextMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+    const dateISO = focusDayISO(cursor, hour);
+    const day = parseLocalDateISO(dateISO);
+    const nextBoundary = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, hour).getTime();
 
-    if (effectiveEnd <= nextMidnight) {
+    if (effectiveEnd <= nextBoundary) {
       result[dateISO] = (result[dateISO] ?? 0) + remaining;
       remaining = 0;
       break;
     }
 
-    const secondsUntilMidnight = Math.min(
+    const secondsUntilBoundary = Math.min(
       remaining,
-      Math.max(1, Math.round((nextMidnight - cursor) / 1000)),
+      Math.max(1, Math.round((nextBoundary - cursor) / 1000)),
     );
-    result[dateISO] = (result[dateISO] ?? 0) + secondsUntilMidnight;
-    remaining -= secondsUntilMidnight;
-    cursor = nextMidnight;
+    result[dateISO] = (result[dateISO] ?? 0) + secondsUntilBoundary;
+    remaining -= secondsUntilBoundary;
+    cursor = nextBoundary;
     guard += 1;
   }
 

@@ -233,6 +233,10 @@ export function QuestBadge({
   );
 }
 
+/** Day-start hours offered in the palette (cycles on each press). */
+const DAY_START_CHOICES = [0, 3, 4, 5, 6];
+const formatDayStart = (hour: number) => (hour === 0 ? 'midnight' : `${hour}:00`);
+
 function CommandPalette({ onClose }: { onClose: () => void }) {
   const {
     data,
@@ -371,6 +375,20 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         icon: settings.sound ? <Volume2 /> : <VolumeX />,
         closeOnRun: false,
         run: () => setSettings({ sound: !settings.sound }),
+      },
+      {
+        key: 'day-start-hour',
+        group: 'Preferences',
+        label: `New day starts at: ${formatDayStart(settings.dayStartHour)}${
+          settings.dayStartHour > 0 ? ' (later work counts toward the day before)' : ''
+        }`,
+        icon: <Clock />,
+        closeOnRun: false,
+        run: () => {
+          const idx = DAY_START_CHOICES.indexOf(settings.dayStartHour);
+          const nextHour = DAY_START_CHOICES[(idx + 1) % DAY_START_CHOICES.length] ?? 0;
+          setSettings({ dayStartHour: nextHour });
+        },
       },
       ...(desktop?.isElectron && desktop.openQuickCapture
         ? [
