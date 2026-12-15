@@ -31,6 +31,12 @@ export type Task = {
   completedOn?: string;
   /** Local ISO date when explicitly ordered in Today's execution sequence */
   rankedOn?: string;
+  /**
+   * Days this task was planned for but carried over unfinished (closeout triage or the
+   * overnight rollover). Those days still count it as planned, so deferring the leftovers
+   * can't raise the day's score or turn it into a won day.
+   */
+  missedOn?: string[];
   done: boolean;
   scheduledDate: string | null;
   /** Optional mini checklist of sub-steps */
@@ -574,7 +580,10 @@ export function computeDayScorecard(
 
   for (const task of tasks) {
     const creditDate = task.done ? (task.completedOn ?? task.scheduledDate) : null;
-    const plannedHere = task.scheduledDate === dateISO || creditDate === dateISO;
+    const plannedHere =
+      task.scheduledDate === dateISO ||
+      creditDate === dateISO ||
+      Boolean(task.missedOn?.includes(dateISO));
     if (plannedHere) plannedCount += 1;
     if (task.done && creditDate === dateISO) completedCount += 1;
     const secs = taskSecondsOnDates(task, dateSet);
@@ -622,10 +631,16 @@ export function computeDayScorecard(
   };
 }
 
-/** True when every one-time task planned for `dateISO` is done (and at least one existed). */
+/**
+ * True when every one-time task planned for `dateISO` is done (and at least one existed).
+ * A task carried over unfinished from that day (`missedOn`) means the day wasn't won.
+ */
 export function isDayWon(tasks: Task[], dateISO: string): boolean {
   const planned = tasks.filter(t => t.scheduledDate === dateISO);
-  return planned.length > 0 && planned.every(t => t.done);
+  const missed = tasks.some(
+    t => t.missedOn?.includes(dateISO) && !(t.done && t.completedOn === dateISO),
+  );
+  return !missed && planned.length > 0 && planned.every(t => t.done);
 }
 
 /** Short label for a score: used on rings and history rows. */
@@ -702,6 +717,16 @@ export function splitIntervalByLocalDate(
   }
 
   return result;
+}
+
+/** Most recent missed days kept per task (older ones are dropped). */
+export const MAX_MISSED_DAYS = 60;
+
+/** Record that `task` was planned for `dateISO` but carried over unfinished. */
+export function markMissedOn(task: Task, dateISO: string): Task {
+  if (task.done || task.missedOn?.includes(dateISO)) return task;
+  const missedOn = [...(task.missedOn ?? []), dateISO].sort().slice(-MAX_MISSED_DAYS);
+  return { ...task, missedOn };
 }
 
 /** Sum all positive integer seconds in a per-day time map. */

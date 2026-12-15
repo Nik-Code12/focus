@@ -86,6 +86,7 @@ function DailyCloseoutTab() {
     lockTomorrow,
     unlockDailyReview,
     moveTaskToDate,
+    carryOverUnfinished,
     complete,
     addTask,
     canScheduleOnDate,
@@ -150,13 +151,18 @@ function DailyCloseoutTab() {
     saved?.firstMoveTaskId ?? tomorrowTasks[0]?.id ?? null,
   );
 
+  // Adopt the saved First Move only when it changes (on load or after locking), never on
+  // every render: otherwise, after unlocking, it would undo each new pick immediately.
   useEffect(() => {
-    if (saved?.firstMoveTaskId && tomorrowTasks.some(t => t.id === saved.firstMoveTaskId)) {
-      setFirstMoveId(saved.firstMoveTaskId);
-    } else if (!firstMoveId || !tomorrowTasks.some(t => t.id === firstMoveId)) {
+    if (saved?.firstMoveTaskId) setFirstMoveId(saved.firstMoveTaskId);
+  }, [saved?.firstMoveTaskId]);
+
+  // Keep the pick pointing at a task that is still on tomorrow's list.
+  useEffect(() => {
+    if (!firstMoveId || !tomorrowTasks.some(t => t.id === firstMoveId)) {
       setFirstMoveId(tomorrowTasks[0]?.id ?? null);
     }
-  }, [tomorrowTasks, saved?.firstMoveTaskId, firstMoveId]);
+  }, [tomorrowTasks, firstMoveId]);
 
   const inlineTag = useMemo(
     () => parseInlineQuestTag(tomorrowDraft, activeQuests),
@@ -531,7 +537,7 @@ function DailyCloseoutTab() {
                       variant="ghost"
                       size="sm"
                       disabled={tomorrowFull}
-                      onClick={() => moveTaskToDate(task.id, tomorrowISO, false)}
+                      onClick={() => carryOverUnfinished(task.id, tomorrowISO)}
                     >
                       <ArrowRight /> Tomorrow
                     </Button>
@@ -539,7 +545,7 @@ function DailyCloseoutTab() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => moveTaskToDate(task.id, null, false)}
+                      onClick={() => carryOverUnfinished(task.id, null)}
                     >
                       Backlog
                     </Button>

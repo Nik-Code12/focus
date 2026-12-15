@@ -477,6 +477,8 @@ function useQuestState() {
       apply(d =>
         actions.moveTaskToDate(d, draggedId, scheduledDate, todayRef.current, promoteTopIfPaused),
       ),
+    carryOverUnfinished: (taskId: string, scheduledDate: string | null) =>
+      apply(d => actions.carryOverUnfinished(d, taskId, scheduledDate, todayRef.current)),
     shiftTaskWeek: (draggedId: string, deltaDays: number) =>
       apply(d => actions.shiftTaskWeek(d, draggedId, deltaDays, todayRef.current)),
     applyTodayRanking: (orderedIds: string[], rankedIds: string[], deferredIds: string[]) =>

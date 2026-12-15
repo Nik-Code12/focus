@@ -13,6 +13,8 @@ import {
   isValidDateISO,
   isValidTimeHHMM,
   MAX_NORTH_STARS,
+  markMissedOn,
+  MAX_MISSED_DAYS,
   mergeTimeByDate,
   normalizeDayStartHour,
   questColors,
@@ -180,6 +182,9 @@ function normalizeTask(raw: Task): Task {
   const scheduledDate = isValidDateISO(raw.scheduledDate) ? raw.scheduledDate : null;
   const completedOn = isValidDateISO(raw.completedOn) ? raw.completedOn : undefined;
   const rankedOn = isValidDateISO(raw.rankedOn) ? raw.rankedOn : undefined;
+  const missedOn = Array.isArray(raw.missedOn)
+    ? [...new Set(raw.missedOn.filter(isValidDateISO))].sort().slice(-MAX_MISSED_DAYS)
+    : [];
 
   let timeByDate = normalizeTimeByDate(raw.timeByDate);
   let elapsedSeconds = rawElapsed;
@@ -203,6 +208,7 @@ function normalizeTask(raw: Task): Task {
     ...(timeByDate ? { timeByDate } : {}),
     ...(completedOn ? { completedOn } : {}),
     ...(rankedOn ? { rankedOn } : {}),
+    ...(missedOn.length > 0 ? { missedOn } : {}),
     done: Boolean(raw.done),
     scheduledDate,
     ...(checklist ? { checklist } : {}),
@@ -340,7 +346,7 @@ export function rolloverTasks(data: QuestData, todayISO: string): QuestData {
   for (const task of data.tasks) {
     if (!task.done && task.scheduledDate !== null && task.scheduledDate < todayISO) {
       const preserved = preserveTimeByDate(task);
-      const { rankedOn: _clearedRank, ...clean } = preserved;
+      const { rankedOn: _clearedRank, ...clean } = markMissedOn(preserved, task.scheduledDate);
       overdue.push({ ...clean, scheduledDate: todayISO });
     } else if (!task.done && task.scheduledDate === todayISO && task.rankedOn === todayISO) {
       rankedToday.push(task);
@@ -916,6 +922,28 @@ export const actions = {
       ...data,
       tasks: nextTasks,
       activeTimer: maybePromoteTopTodayTask(nextTasks, data.activeTimer, todayISO, promoteTopIfPaused),
+    };
+  },
+
+  /**
+   * Closeout triage: move an unfinished task off Today (to another day or the Backlog) and
+   * keep counting it as planned-but-missed for today, so the move can't inflate the score.
+   */
+  carryOverUnfinished(
+    data: QuestData,
+    taskId: string,
+    scheduledDate: string | null,
+    todayISO: string,
+  ): QuestData {
+    const task = data.tasks.find(t => t.id === taskId);
+    if (!task || task.done || task.scheduledDate !== todayISO || scheduledDate === todayISO) {
+      return data;
+    }
+    const moved = actions.moveTaskToDate(data, taskId, scheduledDate, todayISO, false);
+    if (moved === data) return data;
+    return {
+      ...moved,
+      tasks: moved.tasks.map(t => (t.id === taskId ? markMissedOn(t, todayISO) : t)),
     };
   },
 
