@@ -1,5 +1,5 @@
-import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
@@ -9,105 +9,19 @@ import { nitro } from "nitro/vite";
 import { defineConfig, type PluginOption } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 
-const MAX_DATA_BODY_BYTES = 10 * 1024 * 1024; // 10 MB
+type DataApiHandler = (req: IncomingMessage, res: ServerResponse) => void;
 
-function localDateISO(d = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
+// Same `/api/data` handler as the Electron app (backups, request checks), shared from electron/.
+const require = createRequire(import.meta.url);
+const { createDataApi } = require("./electron/data-api.cjs") as {
+  createDataApi: (options: { dataDir: string }) => DataApiHandler;
+};
 
-function handleDataApi(req: IncomingMessage, res: ServerResponse, next: () => void) {
-  const dataDir = path.resolve(process.cwd(), "data");
-  const backupDir = path.join(dataDir, "backups");
-  const dataFile = path.join(dataDir, "focus-data.json");
-
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-
-  if (req.method === "GET") {
-    try {
-      if (!fs.existsSync(dataFile)) {
-        res.statusCode = 200;
-        res.end(JSON.stringify({ exists: false, data: null }));
-        return;
-      }
-      const raw = fs.readFileSync(dataFile, "utf-8");
-      const parsed = JSON.parse(raw);
-      res.statusCode = 200;
-      res.end(JSON.stringify({ exists: true, data: parsed }));
-    } catch (err) {
-      res.statusCode = 500;
-      res.end(JSON.stringify({ ok: false, error: String(err) }));
-    }
-    return;
-  }
-
-  if (req.method === "POST") {
-    let body = "";
-    let bytes = 0;
-    let aborted = false;
-
-    req.on("data", (chunk: Buffer | string) => {
-      if (aborted) return;
-      bytes += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
-      if (bytes > MAX_DATA_BODY_BYTES) {
-        aborted = true;
-        res.statusCode = 413;
-        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
-        req.destroy();
-        return;
-      }
-      body += chunk.toString();
-    });
-
-    req.on("end", () => {
-      if (aborted) return;
-      try {
-        const parsed = JSON.parse(body || "{}");
-        const payload = parsed?.data && parsed.data.version ? parsed.data : parsed;
-        if (
-          !payload ||
-          typeof payload !== "object" ||
-          !Array.isArray(payload.tasks) ||
-          !Array.isArray(payload.quests)
-        ) {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ ok: false, error: "Invalid Focus data payload" }));
-          return;
-        }
-
-        fs.mkdirSync(backupDir, { recursive: true });
-        const serialized = JSON.stringify(payload, null, 2);
-
-        const tmpFile = `${dataFile}.tmp`;
-        fs.writeFileSync(tmpFile, serialized, "utf-8");
-        fs.renameSync(tmpFile, dataFile);
-
-        const today = localDateISO();
-        const backupFile = path.join(backupDir, `focus-backup-${today}.json`);
-        const tmpBackup = `${backupFile}.tmp`;
-        fs.writeFileSync(tmpBackup, serialized, "utf-8");
-        fs.renameSync(tmpBackup, backupFile);
-
-        res.statusCode = 200;
-        res.end(
-          JSON.stringify({
-            ok: true,
-            file: "data/focus-data.json",
-            backup: `data/backups/focus-backup-${today}.json`,
-          }),
-        );
-      } catch (err) {
-        res.statusCode = 500;
-        res.end(JSON.stringify({ ok: false, error: String(err) }));
-      }
-    });
-    return;
-  }
-
-  next();
+function handleDataApi(req: IncomingMessage, res: ServerResponse) {
+  const dataDir = process.env["FOCUS_DATA_DIR"]
+    ? path.resolve(process.env["FOCUS_DATA_DIR"])
+    : path.resolve(process.cwd(), "data");
+  createDataApi({ dataDir })(req, res);
 }
 
 function focusLocalDiskPlugin(): PluginOption {

@@ -12,16 +12,21 @@ const {
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
+const { createDataApi, localDateISO } = require("./data-api.cjs");
 
 const projectRoot = path.resolve(__dirname, "..");
 const distDir = path.join(projectRoot, "dist");
 const fallbackPublicDir = path.join(projectRoot, ".output", "public");
 const iconPath = path.join(projectRoot, "public", "focus-icon.ico");
-const dataDir = path.join(projectRoot, "data");
-const backupDir = path.join(dataDir, "backups");
+// FOCUS_DATA_DIR lets the data live outside the repo (and lets smoke tests use a scratch copy).
+const dataDir = process.env.FOCUS_DATA_DIR
+  ? path.resolve(process.env.FOCUS_DATA_DIR)
+  : path.join(projectRoot, "data");
 const dataFile = path.join(dataDir, "focus-data.json");
 const desktopSettingsFile = path.join(dataDir, "desktop-settings.json");
-const MAX_DATA_BODY_BYTES = 10 * 1024 * 1024; // 10 MB
+// A fixed port keeps the page origin (and with it localStorage) the same on every launch.
+// FOCUS_PORT overrides it; if the port is taken, a random free port is used instead.
+const PREFERRED_PORT = Number(process.env.FOCUS_PORT) || 47615;
 const QUICK_CAPTURE_HOTKEY = "CommandOrControl+Shift+Space";
 const QUICK_CAPTURE_LABEL = "Ctrl+Shift+Space";
 
@@ -40,13 +45,6 @@ const MIME_TYPES = {
   ".png": "image/png",
   ".txt": "text/plain; charset=utf-8",
 };
-
-function localDateISO(d = new Date()) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 
 function loadDesktopSettings() {
   const defaults = {
@@ -123,94 +121,6 @@ function readFallbackQuickCaptureMeta() {
   }
 }
 
-function handleDataApi(req, res) {
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-
-  if (req.method === "GET") {
-    try {
-      if (!fs.existsSync(dataFile)) {
-        res.statusCode = 200;
-        res.end(JSON.stringify({ exists: false, data: null }));
-        return;
-      }
-      const raw = fs.readFileSync(dataFile, "utf-8");
-      const parsed = JSON.parse(raw);
-      res.statusCode = 200;
-      res.end(JSON.stringify({ exists: true, data: parsed }));
-    } catch (err) {
-      res.statusCode = 500;
-      res.end(JSON.stringify({ ok: false, error: String(err) }));
-    }
-    return;
-  }
-
-  if (req.method === "POST") {
-    let body = "";
-    let bytes = 0;
-    let aborted = false;
-
-    req.on("data", (chunk) => {
-      if (aborted) return;
-      bytes += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
-      if (bytes > MAX_DATA_BODY_BYTES) {
-        aborted = true;
-        res.statusCode = 413;
-        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
-        req.destroy();
-        return;
-      }
-      body += chunk.toString();
-    });
-    req.on("end", () => {
-      if (aborted) return;
-      try {
-        const parsed = JSON.parse(body || "{}");
-        const payload = parsed?.data && parsed.data.version ? parsed.data : parsed;
-        if (
-          !payload ||
-          typeof payload !== "object" ||
-          !Array.isArray(payload.tasks) ||
-          !Array.isArray(payload.quests)
-        ) {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ ok: false, error: "Invalid Focus data payload" }));
-          return;
-        }
-
-        fs.mkdirSync(backupDir, { recursive: true });
-        const serialized = JSON.stringify(payload, null, 2);
-
-        const tmpFile = `${dataFile}.tmp`;
-        fs.writeFileSync(tmpFile, serialized, "utf-8");
-        fs.renameSync(tmpFile, dataFile);
-
-        const today = localDateISO();
-        const backupFile = path.join(backupDir, `focus-backup-${today}.json`);
-        const tmpBackup = `${backupFile}.tmp`;
-        fs.writeFileSync(tmpBackup, serialized, "utf-8");
-        fs.renameSync(tmpBackup, backupFile);
-
-        res.statusCode = 200;
-        res.end(
-          JSON.stringify({
-            ok: true,
-            file: "data/focus-data.json",
-            backup: `data/backups/focus-backup-${today}.json`,
-          }),
-        );
-      } catch (err) {
-        res.statusCode = 500;
-        res.end(JSON.stringify({ ok: false, error: String(err) }));
-      }
-    });
-    return;
-  }
-
-  res.statusCode = 405;
-  res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
-}
-
 function resolveStaticFile(urlPath) {
   const cleanPath = decodeURIComponent(urlPath.split("?")[0] || "/");
   const relativePath = cleanPath === "/" ? "index.html" : cleanPath.replace(/^\/+/, "");
@@ -229,35 +139,61 @@ function resolveStaticFile(urlPath) {
   return null;
 }
 
-function startEmbeddedServer() {
+function listenOn(server, port) {
   return new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
-      const reqUrl = req.url || "/";
-      if (reqUrl.startsWith("/api/data")) {
-        handleDataApi(req, res);
-        return;
-      }
-
-      const filePath = resolveStaticFile(reqUrl);
-      if (!filePath) {
-        res.statusCode = 404;
-        res.setHeader("Content-Type", "text/plain; charset=utf-8");
-        res.end("Focus production bundle not found. Run `npm run build` first.");
-        return;
-      }
-
-      const ext = path.extname(filePath).toLowerCase();
-      res.statusCode = 200;
-      res.setHeader("Content-Type", MIME_TYPES[ext] || "application/octet-stream");
-      fs.createReadStream(filePath).pipe(res);
-    });
-
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      resolve({ server, port: address.port });
-    });
+    const onError = (err) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve(server.address().port);
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, "127.0.0.1");
   });
+}
+
+async function startEmbeddedServer() {
+  let port = 0;
+  const allowedHosts = () => new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const handleDataApi = createDataApi({
+    dataDir,
+    // Only answer requests addressed to this server, which blocks DNS-rebinding pages.
+    isAllowedHost: (host) => allowedHosts().has(String(host || "").toLowerCase()),
+  });
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = req.url || "/";
+    if (reqUrl.startsWith("/api/data")) {
+      handleDataApi(req, res);
+      return;
+    }
+
+    const filePath = resolveStaticFile(reqUrl);
+    if (!filePath) {
+      res.statusCode = 404;
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("Focus production bundle not found. Run `npm run build` first.");
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    res.statusCode = 200;
+    res.setHeader("Content-Type", MIME_TYPES[ext] || "application/octet-stream");
+    fs.createReadStream(filePath).pipe(res);
+  });
+
+  try {
+    port = await listenOn(server, PREFERRED_PORT);
+  } catch (err) {
+    if (err && err.code !== "EADDRINUSE" && err.code !== "EACCES") throw err;
+    // Port taken by another app: fall back to a random one. Disk data stays safe because the
+    // renderer never writes before it has read the disk copy; only localStorage starts empty.
+    port = await listenOn(server, 0);
+  }
+  return { server, port };
 }
 
 let mainWindow = null;

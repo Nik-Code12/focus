@@ -420,12 +420,18 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         run: () => fileInputRef.current?.click(),
       },
       {
-        key: 'clear-demo-data',
+        key: 'erase-all-data',
         group: 'Data & Backup',
-        label: 'Clear Demo Data / Start Fresh',
+        label: 'Erase all data / Start fresh',
         icon: <Trash2 />,
         closeOnRun: true,
-        run: () => clearAllData(),
+        run: () => {
+          const ok = window.confirm(
+            `Erase everything in Focus?\n\nThis deletes all ${tasks.length} tasks, your North Stars, routines and daily reviews. ` +
+              'On desktop, a safety copy of the current data is kept in data/backups.',
+          );
+          if (ok) clearAllData();
+        },
       },
     ].filter(a => !q || a.label.toLowerCase().includes(q) || a.group.toLowerCase().includes(q));
     return [...views, ...focusActions, ...found, ...create, ...prefActions, ...dataActions];
@@ -458,10 +464,19 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
           onChange={e => {
             const file = e.target.files?.[0];
             if (!file) return;
+            // Reset so choosing the same file again still fires onChange.
+            e.target.value = '';
+            const ok = window.confirm(
+              `Replace all current Focus data with “${file.name}”?\n\n` +
+                'On desktop, a safety copy of the current data is kept in data/backups.',
+            );
+            if (!ok) return;
             const reader = new FileReader();
             reader.onload = () => {
               if (typeof reader.result === 'string' && importBackup(reader.result)) {
                 onClose();
+              } else {
+                window.alert('That file is not a valid Focus backup. Nothing was changed.');
               }
             };
             reader.readAsText(file);
@@ -514,6 +529,34 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
           {items.length === 0 && <p>No results.</p>}
         </div>
       </section>
+    </div>
+  );
+}
+
+/** Shown only when disk persistence is not working, so a failed read or write is never silent. */
+function DiskStatusBanner() {
+  const { diskStatus, diskError, diskWriteFailed, retryDisk } = useQuest();
+  const readFailed = diskStatus === 'error';
+  const writeFailed = diskStatus === 'ready' && diskWriteFailed;
+  if (!readFailed && !writeFailed) return null;
+  return (
+    <div className="disk-status-banner" role="alert">
+      <span>
+        {readFailed ? (
+          <>
+            <strong>Focus couldn’t load your data file.</strong> {diskError} Changes stay in this
+            window and are not written to disk, so the file can’t be overwritten.
+          </>
+        ) : (
+          <>
+            <strong>Your last change wasn’t saved to disk.</strong> It’s kept here and will be
+            saved with your next change.
+          </>
+        )}
+      </span>
+      <Button type="button" size="sm" variant="outline" onClick={retryDisk}>
+        Retry
+      </Button>
     </div>
   );
 }
@@ -589,6 +632,7 @@ export function WorkspaceHeader() {
       ) : (
         headerNode
       )}
+      <DiskStatusBanner />
       {open && <CommandPalette onClose={() => setOpen(false)} />}
     </>
   );

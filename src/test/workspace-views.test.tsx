@@ -270,12 +270,22 @@ describe('Focus workspace views', () => {
       within(dotGroup).getByRole('radio', { name: /Learn Japanese/i }),
     ).toBeInTheDocument();
 
-    // Command palette includes Clear Demo Data / Start Fresh and Export / Import JSON Backup
+    // Command palette includes Erase all data / Start fresh and Export / Import JSON Backup
     fireEvent.click(screen.getByRole('button', { name: /Search or jump/i }));
-    const clearBtn = await screen.findByRole('button', { name: /Clear Demo Data \/ Start Fresh/i });
+    const clearBtn = await screen.findByRole('button', { name: /Erase all data \/ Start fresh/i });
     expect(screen.getByRole('button', { name: /Export JSON Backup/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Import JSON Backup/i })).toBeInTheDocument();
+
+    // Declining the confirmation leaves everything in place
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(clearBtn);
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).tasks.length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Search or jump/i }));
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(await screen.findByRole('button', { name: /Erase all data \/ Start fresh/i }));
+    confirmSpy.mockRestore();
 
     await waitFor(() => {
       const clearedSaved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);

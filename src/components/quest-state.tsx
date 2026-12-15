@@ -26,9 +26,20 @@ import {
   loadData,
   parseAndNormalizeData,
   saveData,
+  saveDiskData,
   saveLocalData,
+  setDiskWriteListener,
+  setDiskWritesEnabled,
   syncWithDiskOnStartup,
+  type DiskSyncResult,
 } from '@/lib/store';
+
+/**
+ * pending: reading the disk copy · ready: disk is the source of truth and receives writes ·
+ * unavailable: no disk API (web/tests), localStorage only · error: disk read failed, writes blocked.
+ */
+export type DiskStatus = 'pending' | 'ready' | 'unavailable' | 'error';
+type DataOp = (d: QuestData) => QuestData;
 import {
   playDayWonChord,
   playSubstepTick,
@@ -46,9 +57,17 @@ function useQuestState() {
   const [lastSelectedQuestId, setLastSelectedQuestId] = useState('');
   const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
   const [dayWonBannerDismissedFor, setDayWonBannerDismissedFor] = useState<string | null>(null);
+  const [diskStatus, setDiskStatus] = useState<DiskStatus>('pending');
+  const [diskError, setDiskError] = useState<string | null>(null);
+  const [diskWriteFailed, setDiskWriteFailed] = useState(false);
   const todayRef = useRef(todayISO);
   todayRef.current = todayISO;
-  const userMutatedRef = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  // Every change made before the disk copy is loaded is recorded here and replayed on
+  // top of the disk data once it arrives, so neither the disk data nor the change is lost.
+  // null once the disk copy is authoritative (or there is no disk).
+  const pendingOpsRef = useRef<DataOp[] | null>([]);
   const rewardSeqRef = useRef(0);
   const rewardTimerRef = useRef<number | null>(null);
 
@@ -71,6 +90,38 @@ function useQuestState() {
     };
   }, []);
 
+  const applyDiskResult = useCallback((result: DiskSyncResult) => {
+    if (result.status === 'unavailable') {
+      pendingOpsRef.current = null;
+      setDiskWritesEnabled(false);
+      setDiskStatus('unavailable');
+      setDiskError(null);
+      return;
+    }
+    if (result.status === 'error') {
+      // Keep recording changes so a successful retry can replay them onto the disk copy.
+      setDiskWritesEnabled(false);
+      setDiskStatus('error');
+      setDiskError(result.message);
+      return;
+    }
+    const ops = pendingOpsRef.current ?? [];
+    pendingOpsRef.current = null;
+    setDiskWritesEnabled(true);
+    setDiskStatus('ready');
+    setDiskError(null);
+    if (result.data === null) {
+      // Fresh install: no data file yet, so the current state becomes the disk copy.
+      saveData(dataRef.current);
+      return;
+    }
+    let next = result.data;
+    for (const op of ops) next = op(next);
+    setData(next);
+    saveLocalData(next);
+    if (ops.length > 0) saveDiskData(next);
+  }, []);
+
   useEffect(() => {
     const clientToday = toLocalDateISO();
     todayRef.current = clientToday;
@@ -80,16 +131,32 @@ function useQuestState() {
     saveLocalData(localLoaded);
     setNow(Date.now());
 
+    setDiskWriteListener(ok => setDiskWriteFailed(!ok));
     let cancelled = false;
-    void syncWithDiskOnStartup(clientToday).then(diskData => {
-      if (!cancelled && diskData && !userMutatedRef.current) {
-        setData(diskData);
-      }
+    void syncWithDiskOnStartup(clientToday).then(result => {
+      if (!cancelled) applyDiskResult(result);
     });
     return () => {
       cancelled = true;
+      setDiskWriteListener(null);
+      setDiskWritesEnabled(false);
     };
-  }, []);
+  }, [applyDiskResult]);
+
+  const retryDisk = useCallback(() => {
+    if (pendingOpsRef.current === null) {
+      // Disk was already loaded: only the last write failed, so send the current state again.
+      saveDiskData(dataRef.current);
+      return;
+    }
+    setDiskStatus('pending');
+    void syncWithDiskOnStartup(todayRef.current).then(applyDiskResult);
+  }, [applyDiskResult]);
+
+  /** Record a change for replay while the disk copy is not loaded yet. */
+  const record = (op: DataOp) => {
+    pendingOpsRef.current?.push(op);
+  };
 
   const running = data.activeTimer.startedAtTimestamp !== null;
 
@@ -126,10 +193,11 @@ function useQuestState() {
 
   const apply = useCallback((fn: (d: QuestData, at: number) => QuestData) => {
     const at = Date.now();
-    userMutatedRef.current = true;
+    const op: DataOp = d => fn(d, at);
+    pendingOpsRef.current?.push(op);
     setNow(at);
     setData(d => {
-      const next = fn(d, at);
+      const next = op(d);
       if (next !== d) saveData(next);
       return next;
     });
@@ -192,7 +260,7 @@ function useQuestState() {
 
   const complete = (id: string, origin?: { x?: number; y?: number }) => {
     const at = Date.now();
-    userMutatedRef.current = true;
+    record(d => actions.complete(d, id, at));
     setNow(at);
     setData(d => {
       const target = d.tasks.find(t => t.id === id);
@@ -245,7 +313,7 @@ function useQuestState() {
 
   const toggleChecklistItem = (taskId: string, itemId: string, origin?: { x?: number; y?: number }) => {
     const at = Date.now();
-    userMutatedRef.current = true;
+    record(d => actions.toggleChecklistItem(d, taskId, itemId));
     setNow(at);
     setData(d => {
       const task = d.tasks.find(t => t.id === taskId);
@@ -274,7 +342,7 @@ function useQuestState() {
 
   const lockTomorrow = (reviewDateISO: string, firstMoveTaskId: string | null) => {
     const at = Date.now();
-    userMutatedRef.current = true;
+    record(d => actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at));
     setNow(at);
     setData(d => {
       const next = actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at);
@@ -302,6 +370,10 @@ function useQuestState() {
 
   return {
     data,
+    diskStatus,
+    diskError,
+    diskWriteFailed,
+    retryDisk,
     todayISO,
     weekDays,
     quests: data.quests,

@@ -463,21 +463,61 @@ export function saveLocalData(data: QuestData) {
   }
 }
 
-export function saveDiskData(data: QuestData) {
+/*
+ * Disk persistence safety rules:
+ * 1. Nothing is written to disk until the disk copy has been read successfully
+ *    (or the server confirmed no data file exists yet). Until then the window may be
+ *    showing localStorage or demo seed data, which must never replace the real file.
+ * 2. Writes are serialized: at most one POST is in flight, and only the latest
+ *    snapshot is queued behind it, so an older snapshot can never land last.
+ */
+let diskWritesEnabled = false;
+let diskWriteInFlight = false;
+let queuedDiskBody: string | null = null;
+let diskWriteListener: ((ok: boolean) => void) | null = null;
+
+/** Allow or block disk writes. Called by the provider once the disk copy has been read. */
+export function setDiskWritesEnabled(enabled: boolean) {
+  diskWritesEnabled = enabled;
+  if (!enabled) queuedDiskBody = null;
+}
+
+/** Receive the outcome of every disk write (used for the "not saved" banner). */
+export function setDiskWriteListener(listener: ((ok: boolean) => void) | null) {
+  diskWriteListener = listener;
+}
+
+function flushDiskWrites() {
+  if (diskWriteInFlight || queuedDiskBody === null) return;
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+  const body = queuedDiskBody;
+  queuedDiskBody = null;
+  diskWriteInFlight = true;
+  let request: Promise<Response>;
   try {
-    void window
-      .fetch('/api/data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      })
-      .catch(() => {
-        /* ignore offline or test environment without API middleware */
-      });
-  } catch {
-    /* ignore */
+    request = window.fetch('/api/data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+  } catch (err) {
+    request = Promise.reject(err);
   }
+  void request
+    .then(
+      res => diskWriteListener?.(res.ok),
+      () => diskWriteListener?.(false),
+    )
+    .finally(() => {
+      diskWriteInFlight = false;
+      flushDiskWrites();
+    });
+}
+
+export function saveDiskData(data: QuestData) {
+  if (!diskWritesEnabled) return;
+  queuedDiskBody = JSON.stringify(data);
+  flushDiskWrites();
 }
 
 export function saveData(data: QuestData) {
@@ -485,32 +525,49 @@ export function saveData(data: QuestData) {
   saveDiskData(data);
 }
 
+export type DiskSyncResult =
+  /** Disk copy read. `data` is null when no data file exists yet (fresh install). */
+  | { status: 'ready'; data: QuestData | null }
+  /** No disk API here (plain web build or tests): run on localStorage only. */
+  | { status: 'unavailable' }
+  /** The disk API exists but the file could not be read: never write over it. */
+  | { status: 'error'; message: string };
+
 export async function syncWithDiskOnStartup(
   todayISO: string = toLocalDateISO(),
-): Promise<QuestData | null> {
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') return null;
+): Promise<DiskSyncResult> {
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
+    return { status: 'unavailable' };
+  }
+  let res: Response;
   try {
-    const res = await window.fetch('/api/data', {
+    res = await window.fetch('/api/data', {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return null;
-    const payload = (await res.json()) as { exists?: boolean; data?: unknown };
-    if (payload?.exists && payload.data) {
-      const normalized = parseAndNormalizeData(payload.data, todayISO);
-      if (normalized) {
-        saveLocalData(normalized);
-        return normalized;
-      }
-    }
-    // Disk file does not exist yet: migrate current localStorage (or seed) state to disk
-    const fallback = loadData(todayISO);
-    saveLocalData(fallback);
-    saveDiskData(fallback);
-    return fallback;
   } catch {
-    return null;
+    return { status: 'unavailable' };
   }
+  const contentType = res.headers.get('content-type') ?? '';
+  if (res.status === 404 || (res.ok && !contentType.includes('application/json'))) {
+    return { status: 'unavailable' };
+  }
+  if (!res.ok) {
+    return { status: 'error', message: `The data file could not be read (HTTP ${res.status}).` };
+  }
+  let payload: { exists?: boolean; data?: unknown };
+  try {
+    payload = (await res.json()) as { exists?: boolean; data?: unknown };
+  } catch {
+    return { status: 'error', message: 'The data file could not be read (invalid response).' };
+  }
+  if (payload?.exists === false) return { status: 'ready', data: null };
+  if (payload?.exists && payload.data) {
+    const normalized = parseAndNormalizeData(payload.data, todayISO);
+    if (normalized) return { status: 'ready', data: normalized };
+    return { status: 'error', message: 'The data file is not valid Focus data.' };
+  }
+  return { status: 'error', message: 'The data file could not be read (unexpected response).' };
 }
 
 /** Fold running wall-clock timer time into the task's per-day `timeByDate` ledger & `elapsedSeconds`, then pause. */
