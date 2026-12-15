@@ -3,9 +3,9 @@
 > [!NOTE]
 > **Status: In Active Development** — Focus is still a work in progress. Features, UI details, and local data structures may continue to evolve as development continues.
 
-A calm, local-first desktop and web workspace for quests, weekly planning, recurring routines, and deep focus.
+A calm, local-first desktop and web workspace for your three North Stars, daily closeout, recurring routines, and deep focus.
 
-Built around intentional constraints: organize long-term work into **Quests**, cap daily one-time tasks at **5 per day** with an unlimited backlog, order your day with a quick pairwise duel, track exact deep-work time with a wall-clock stopwatch, and reflect every week — all stored locally on your machine with zero accounts or cloud lock-in.
+Built around intentional constraints: organize long-term work under **3 North Stars**, cap daily one-time tasks at **5 per day** with an unlimited backlog, add optional **mini checklists** inside tasks, track deep work with a wall-clock stopwatch and sprint presets, and run a **90-second Daily Closeout** every evening to score today and lock in tomorrow's `#1 First Move` — all stored locally on your machine with zero accounts or cloud lock-in.
 
 ---
 
@@ -23,13 +23,16 @@ Built around intentional constraints: organize long-term work into **Quests**, c
 
 ## Features
 
-- **Home & Live Focus Timer (`/`, `/focus`)** — Single-task zen focus mode with a timestamp-accurate stopwatch that splits sessions accurately across midnight/multi-day boundaries.
+- **Three North Stars (`/quests`)** — Exactly three long-term directions (initialized with neutral `North Star 1`, `North Star 2`, `North Star 3` placeholders you rename to your own), with optional one-line "why" statements, 4-week trends, and 1-click / `#1` `#2` `#3` task tagging.
+- **Home & Live Focus Timer (`/`, `/focus`)** — Single-task zen focus mode with a timestamp-accurate stopwatch (splits cleanly across midnight), sprint presets (`25m` / `45m` / `60m` / `Open`), Day Ring score meter, subtle completion burst & muteable chimes, and a "Day won" celebration when all planned tasks finish.
+- **Mini Checklists** — Optional sub-steps inside any task with a compact progress ring pill on task cards and live checkoff beneath the running timer in Focus mode.
+- **90-Second Daily Closeout & History (`/review`)** — Automatic objective day scorecard (50% execution + 50% daily focus floor + North Star balance), 1–10 overall day rating, quick `+` / `−` points, unfinished-task triage, tomorrow priming with a starred `#1 First Move`, plus a full Review History timeline with a 30-day score-vs-rating chart and the Weekly Review tab.
+- **Global Quick Capture & System Tray (Electron)** — Press `Ctrl+Shift+Space` anywhere on your desktop to pop up a floating frosted capture bar, pick a North Star (`1` / `2` / `3`), toggle Backlog/Today with `Tab`, and press Enter. Closing the window hides Focus quietly to the system tray, with an optional "Start in background at login" toggle.
 - **Weekly Plan (`/plan`)** — Week-by-week calendar columns with a strict **5 open tasks per day** cap, an unlimited drag-and-drop backlog dock, collapsible completed drawers, and scheduled routines displayed alongside daily tasks.
 - **Quick Rank Duel** — Guided A-vs-B pairwise ranking to establish a strict `#1 → #N` execution order for Today (or defer tasks to tomorrow).
 - **Recurring Routines** — Fixed recurring habits excluded from the 5-task daily cap, supporting Daily, Weekdays, Custom weekdays, and anchored Every-N-days/weeks/months schedules with optional set times and rough duration tracking.
-- **Quests (`/quests`)** — Open-ended cumulative step and focus-hour tracking across color-coded quests, with relative effort distribution.
-- **Overview & Weekly Review (`/overview`, `/review`)** — Strict Today / This Week / All-Time metrics, week-over-week deltas, daily breakdowns, and saved weekly ratings & reflections.
-- **Command Palette & Keyboard Flow** — Fast search and navigation across tasks, quests, and views.
+- **Overview (`/overview`)** — Strict Today / This Week / All-Time metrics in a 3-column North Star layout.
+- **Command Palette & Keyboard Flow** — Fast search, navigation, sound toggle, quick capture, and backup export/import (`⌘K` / `Ctrl+K`).
 - **100% Local-First Persistence** — Runs as a native Electron desktop app or in your browser. Data is saved atomically to `data/focus-data.json` with automatic daily backups in `data/backups/`.
 
 ---

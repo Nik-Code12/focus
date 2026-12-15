@@ -1,12 +1,19 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   canScheduleOpenTaskOnDate,
+  computeDayScorecard,
+  DEFAULT_DAILY_FLOOR_GOAL,
+  DEFAULT_SETTINGS,
+  formatDurationHM,
   getWeekDaysISO,
   hoursFor,
+  isDayWon,
   liveElapsedSeconds,
+  MAX_NORTH_STARS,
   openTasksCountForDate,
   seedData,
   toLocalDateISO,
+  type FocusSettings,
   type QuestColor,
   type QuestData,
   type Routine,
@@ -22,6 +29,14 @@ import {
   saveLocalData,
   syncWithDiskOnStartup,
 } from '@/lib/store';
+import {
+  playDayWonChord,
+  playSubstepTick,
+  playTaskCompleteChime,
+  playTomorrowLockedChime,
+  type RewardEvent,
+} from '@/lib/rewards';
+import { getFocusDesktop } from '@/lib/desktop-bridge';
 
 function useQuestState() {
   const [todayISO, setTodayISO] = useState(() => toLocalDateISO());
@@ -29,9 +44,32 @@ function useQuestState() {
   const [now, setNow] = useState(() => Date.now());
   const [rankDialogOpen, setRankDialogOpen] = useState(false);
   const [lastSelectedQuestId, setLastSelectedQuestId] = useState('');
+  const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
+  const [dayWonBannerDismissedFor, setDayWonBannerDismissedFor] = useState<string | null>(null);
   const todayRef = useRef(todayISO);
   todayRef.current = todayISO;
   const userMutatedRef = useRef(false);
+  const rewardSeqRef = useRef(0);
+  const rewardTimerRef = useRef<number | null>(null);
+
+  const emitReward = useCallback((event: Omit<RewardEvent, 'id'>, durationMs = 2400) => {
+    rewardSeqRef.current += 1;
+    const id = rewardSeqRef.current;
+    setRewardEvent({ ...event, id });
+    if (typeof window !== 'undefined') {
+      if (rewardTimerRef.current !== null) window.clearTimeout(rewardTimerRef.current);
+      rewardTimerRef.current = window.setTimeout(() => {
+        setRewardEvent(curr => (curr?.id === id ? null : curr));
+        rewardTimerRef.current = null;
+      }, durationMs);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rewardTimerRef.current !== null) window.clearTimeout(rewardTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const clientToday = toLocalDateISO();
@@ -86,7 +124,7 @@ function useQuestState() {
     };
   }, [running]);
 
-  const apply = (fn: (d: QuestData, at: number) => QuestData) => {
+  const apply = useCallback((fn: (d: QuestData, at: number) => QuestData) => {
     const at = Date.now();
     userMutatedRef.current = true;
     setNow(at);
@@ -95,27 +133,198 @@ function useQuestState() {
       if (next !== d) saveData(next);
       return next;
     });
-  };
+  }, []);
 
   const weekDays = useMemo(() => getWeekDaysISO(todayISO, 0), [todayISO]);
   const questOf = (id: string) => data.quests.find(q => q.id === id);
   const routines = data.routines ?? [];
+  const activeQuests = useMemo(() => data.quests.filter(q => !q.archived), [data.quests]);
+  const settings: FocusSettings = useMemo(
+    () => ({ ...DEFAULT_SETTINGS, ...(data.settings ?? {}) }),
+    [data.settings],
+  );
+  const dailyFloorGoal = data.dailyFloorGoal ?? DEFAULT_DAILY_FLOOR_GOAL;
+  const dailyReviews = data.dailyReviews ?? {};
+
+  const todayScorecard = useMemo(
+    () => computeDayScorecard(data.tasks, routines, todayISO, dailyFloorGoal),
+    [data.tasks, routines, todayISO, dailyFloorGoal],
+  );
+  const dayWon = useMemo(() => isDayWon(data.tasks, todayISO), [data.tasks, todayISO]);
+
+  // Keep Electron quick-capture window aware of the live 3 North Stars and Today's cap
+  useEffect(() => {
+    const desktop = getFocusDesktop();
+    if (!desktop?.syncQuickCaptureMeta) return;
+    desktop.syncQuickCaptureMeta({
+      northStars: activeQuests.slice(0, MAX_NORTH_STARS).map(q => ({
+        id: q.id,
+        name: q.name,
+        color: q.color,
+      })),
+      todayFull: !canScheduleOpenTaskOnDate(data.tasks, todayISO),
+    });
+  }, [activeQuests, data.tasks, todayISO]);
+
+  // Listen for ideas captured via global Electron quick-capture hotkey
+  useEffect(() => {
+    const desktop = getFocusDesktop();
+    if (!desktop?.onQuickCapture) return;
+    return desktop.onQuickCapture(payload => {
+      if (!payload?.title?.trim()) return;
+      apply(d => {
+        const currentToday = todayRef.current;
+        const canToday = canScheduleOpenTaskOnDate(d.tasks, currentToday);
+        const scheduledDate = payload.target === 'today' && canToday ? currentToday : null;
+        const fallbackQuestId = d.quests.find(q => !q.archived)?.id ?? '';
+        const questId = d.quests.some(q => q.id === payload.questId && !q.archived)
+          ? payload.questId
+          : fallbackQuestId;
+        return actions.addTask(
+          d,
+          { id: crypto.randomUUID(), title: payload.title, scheduledDate, questId },
+          'bottom',
+          currentToday,
+        );
+      });
+    });
+  }, [apply]);
+
+  const complete = (id: string, origin?: { x?: number; y?: number }) => {
+    const at = Date.now();
+    userMutatedRef.current = true;
+    setNow(at);
+    setData(d => {
+      const target = d.tasks.find(t => t.id === id);
+      const wasDone = target?.done ?? false;
+      const wasDayWon = isDayWon(d.tasks, todayRef.current);
+      const next = actions.complete(d, id, at);
+      if (next !== d) {
+        saveData(next);
+        if (!wasDone && target) {
+          const soundOn = (next.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
+          const completedTask = next.tasks.find(t => t.id === id);
+          const quest = next.quests.find(q => q.id === target.questId);
+          const nowDayWon = isDayWon(next.tasks, todayRef.current);
+          const color: QuestColor = quest?.color ?? 'glacier';
+          const focusSecs = completedTask?.elapsedSeconds ?? target.elapsedSeconds;
+          const timeLabel = focusSecs >= 60 ? ` · ${formatDurationHM(focusSecs)} focused` : '';
+
+          if (!wasDayWon && nowDayWon) {
+            playDayWonChord(soundOn);
+            emitReward(
+              {
+                kind: 'day-won',
+                color,
+                title: 'Day won',
+                subtitle: `${quest?.name ?? 'North Star'}${timeLabel}`,
+                x: origin?.x,
+                y: origin?.y,
+              },
+              3400,
+            );
+          } else {
+            playTaskCompleteChime(soundOn);
+            emitReward(
+              {
+                kind: 'task',
+                color,
+                title: `${quest?.name ?? 'Completed'}${timeLabel}`,
+                subtitle: target.title,
+                x: origin?.x,
+                y: origin?.y,
+              },
+              2200,
+            );
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggleChecklistItem = (taskId: string, itemId: string, origin?: { x?: number; y?: number }) => {
+    const at = Date.now();
+    userMutatedRef.current = true;
+    setNow(at);
+    setData(d => {
+      const task = d.tasks.find(t => t.id === taskId);
+      const item = task?.checklist?.find(i => i.id === itemId);
+      const next = actions.toggleChecklistItem(d, taskId, itemId);
+      if (next !== d) {
+        saveData(next);
+        if (item && !item.done) {
+          const soundOn = (next.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
+          const quest = next.quests.find(q => q.id === task?.questId);
+          playSubstepTick(soundOn);
+          emitReward(
+            {
+              kind: 'substep',
+              color: quest?.color ?? 'glacier',
+              x: origin?.x,
+              y: origin?.y,
+            },
+            900,
+          );
+        }
+      }
+      return next;
+    });
+  };
+
+  const lockTomorrow = (reviewDateISO: string, firstMoveTaskId: string | null) => {
+    const at = Date.now();
+    userMutatedRef.current = true;
+    setNow(at);
+    setData(d => {
+      const next = actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at);
+      if (next !== d) {
+        saveData(next);
+        const soundOn = (next.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
+        playTomorrowLockedChime(soundOn);
+        const firstMove = firstMoveTaskId
+          ? next.tasks.find(t => t.id === firstMoveTaskId)
+          : undefined;
+        const quest = firstMove ? next.quests.find(q => q.id === firstMove.questId) : undefined;
+        emitReward(
+          {
+            kind: 'locked',
+            color: quest?.color ?? 'glacier',
+            title: 'Tomorrow locked in',
+            subtitle: firstMove ? `First move: ${firstMove.title}` : 'Your slate is set.',
+          },
+          2800,
+        );
+      }
+      return next;
+    });
+  };
 
   return {
     data,
     todayISO,
     weekDays,
     quests: data.quests,
-    activeQuests: data.quests.filter(q => !q.archived),
+    activeQuests,
+    canAddNorthStar: activeQuests.length < MAX_NORTH_STARS,
     tasks: data.tasks,
     routines,
     activeRoutines: routines.filter(r => !r.archived),
     activeId: data.activeTimer.taskId,
     running,
     weeklyFloorGoal: data.weeklyFloorGoal,
+    dailyFloorGoal,
     weeklyReviews: data.weeklyReviews ?? {},
+    dailyReviews,
+    settings,
     todayHours: hoursFor(data.tasks, [todayISO], data.activeTimer, now, routines),
     weekHours: hoursFor(data.tasks, weekDays, data.activeTimer, now, routines),
+    todayScorecard,
+    dayWon,
+    dayWonBannerDismissed: dayWonBannerDismissedFor === todayISO,
+    dismissDayWonBanner: () => setDayWonBannerDismissedFor(todayISO),
+    rewardEvent,
+    dismissReward: () => setRewardEvent(null),
     rankDialogOpen,
     setRankDialogOpen,
     lastSelectedQuestId,
@@ -128,7 +337,7 @@ function useQuestState() {
       canScheduleOpenTaskOnDate(data.tasks, dateISO, excludeTaskId),
     toggleTimer: (id: string) => apply((d, at) => actions.toggleTimer(d, id, at)),
     startTimer: (id: string) => apply((d, at) => actions.startTimer(d, id, at)),
-    complete: (id: string) => apply((d, at) => actions.complete(d, id, at)),
+    complete,
     addTask: (
       title: string,
       scheduledDate: string | null,
@@ -145,6 +354,13 @@ function useQuestState() {
       ),
     updateTask: (id: string, patch: Partial<Omit<Task, 'id'>>) =>
       apply((d, at) => actions.updateTask(d, id, patch, at)),
+    addChecklistItem: (taskId: string, title: string) =>
+      apply(d => actions.addChecklistItem(d, taskId, { id: crypto.randomUUID(), title })),
+    toggleChecklistItem,
+    renameChecklistItem: (taskId: string, itemId: string, title: string) =>
+      apply(d => actions.renameChecklistItem(d, taskId, itemId, title)),
+    removeChecklistItem: (taskId: string, itemId: string) =>
+      apply(d => actions.removeChecklistItem(d, taskId, itemId)),
     moveTaskToTarget: (
       draggedId: string,
       targetId: string,
@@ -176,8 +392,8 @@ function useQuestState() {
         actions.applyTodayRanking(d, orderedIds, rankedIds, deferredIds, todayRef.current, at),
       ),
     deleteTask: (id: string) => apply(d => actions.deleteTask(d, id)),
-    addQuest: (name: string, color: QuestColor) =>
-      apply(d => actions.addQuest(d, { id: crypto.randomUUID(), name, color })),
+    addQuest: (name: string, color: QuestColor, why?: string) =>
+      apply(d => actions.addQuest(d, { id: crypto.randomUUID(), name, color, why })),
     updateQuest: (id: string, patch: Parameters<typeof actions.updateQuest>[2]) =>
       apply(d => actions.updateQuest(d, id, patch)),
     deleteQuest: (id: string) => apply(d => actions.deleteQuest(d, id)),
@@ -206,10 +422,18 @@ function useQuestState() {
     setRoutineDayMinutes: (id: string, minutes: number, dateISO: string = todayRef.current) =>
       apply(d => actions.setRoutineDayMinutes(d, id, dateISO, minutes)),
     setWeeklyFloorGoal: (hours: number) => apply(d => actions.setWeeklyFloorGoal(d, hours)),
+    setDailyFloorGoal: (hours: number) => apply(d => actions.setDailyFloorGoal(d, hours)),
+    setSettings: (patch: Partial<FocusSettings>) => apply(d => actions.setSettings(d, patch)),
     saveWeeklyReview: (
       weekStartISO: string,
       patch: { rating?: WeeklyReviewRating | null; note?: string },
     ) => apply((d, at) => actions.saveWeeklyReview(d, weekStartISO, patch, at)),
+    saveDailyReview: (
+      dateISO: string,
+      patch: { rating?: number | null; plus?: string[]; minus?: string[]; note?: string },
+    ) => apply((d, at) => actions.saveDailyReview(d, dateISO, patch, at)),
+    lockTomorrow,
+    unlockDailyReview: (dateISO: string) => apply(d => actions.unlockDailyReview(d, dateISO)),
     clearAllData: () => apply(d => actions.clearAllData(d)),
     importBackup: (jsonText: string): boolean => {
       try {

@@ -1,13 +1,23 @@
 export type QuestColor = 'rose' | 'violet' | 'green' | 'teal' | 'glacier';
 export const questColors: QuestColor[] = ['rose', 'violet', 'green', 'teal', 'glacier'];
 
+/** A North Star: one of (at most) three long-term directions every task points to. */
 export type Quest = {
   id: string;
   name: string;
   color: QuestColor;
   archived: boolean;
+  /** Optional one-line "why" shown on the North Star card */
+  why?: string;
   /** Optional preserved historical count if completed tasks are ever cleared/archived */
   historicalCompletedSteps?: number;
+};
+
+/** Optional micro-step inside a task. */
+export type ChecklistItem = {
+  id: string;
+  title: string;
+  done: boolean;
 };
 
 /** scheduledDate = local calendar ISO date ('YYYY-MM-DD'); null = backlog */
@@ -23,6 +33,8 @@ export type Task = {
   rankedOn?: string;
   done: boolean;
   scheduledDate: string | null;
+  /** Optional mini checklist of sub-steps */
+  checklist?: ChecklistItem[];
 };
 
 export type ActiveTimer = {
@@ -70,6 +82,36 @@ export type WeeklyReviewEntry = {
   updatedAt: string;
 };
 
+/** Objective numbers frozen at review time so history stays honest after later edits. */
+export type DailyReviewSnapshot = {
+  plannedCount: number;
+  completedCount: number;
+  focusSeconds: number;
+  floorSeconds: number;
+  score: number;
+  /** North Star id -> focused seconds that day */
+  byNorthStar: Record<string, number>;
+};
+
+export type DailyReviewEntry = {
+  /** Subjective overall day rating, 1-10 */
+  rating?: number;
+  plus: string[];
+  minus: string[];
+  note?: string;
+  snapshot?: DailyReviewSnapshot;
+  /** Task chosen as tomorrow's #1 First Move */
+  firstMoveTaskId?: string;
+  firstMoveTitle?: string;
+  /** ISO timestamp when "Lock in tomorrow" was pressed */
+  lockedAt?: string;
+  updatedAt: string;
+};
+
+export type FocusSettings = {
+  sound: boolean;
+};
+
 export type QuestData = {
   version: 5;
   quests: Quest[];
@@ -78,9 +120,17 @@ export type QuestData = {
   activeTimer: ActiveTimer;
   weeklyFloorGoal: number;
   weeklyReviews?: Record<string, WeeklyReviewEntry>;
+  /** Daily focus floor in hours */
+  dailyFloorGoal?: number;
+  /** Local ISO date -> daily closeout */
+  dailyReviews?: Record<string, DailyReviewEntry>;
+  settings?: FocusSettings;
 };
 
 export const DEFAULT_WEEKLY_FLOOR_GOAL = 20;
+export const DEFAULT_DAILY_FLOOR_GOAL = 3;
+export const MAX_NORTH_STARS = 3;
+export const DEFAULT_SETTINGS: FocusSettings = { sound: true };
 export const MAX_OPEN_TASKS_PER_DAY = 5;
 export const DEFAULT_ROUTINE_MINUTES = 20;
 
@@ -397,11 +447,11 @@ export function getDaySelectOptions(todayISO: string, currentDate: string | null
   return upcoming;
 }
 
+/** Neutral placeholder North Stars. Rename them in the app to your own three directions. */
 export const initialQuests: Quest[] = [
-  { id: 'launch', name: 'Launch my idea', color: 'rose', archived: false },
-  { id: 'write', name: 'Write every week', color: 'violet', archived: false },
-  { id: 'run', name: 'Run a half marathon', color: 'green', archived: false },
-  { id: 'learn', name: 'Keep learning', color: 'teal', archived: false },
+  { id: 'north-1', name: 'North Star 1', color: 'violet', archived: false, why: 'Why this direction matters to you' },
+  { id: 'north-2', name: 'North Star 2', color: 'teal', archived: false, why: 'Why this direction matters to you' },
+  { id: 'north-3', name: 'North Star 3', color: 'green', archived: false, why: 'Why this direction matters to you' },
 ];
 
 const makeSeedTask = (
@@ -410,6 +460,7 @@ const makeSeedTask = (
   questId: string,
   done: boolean,
   scheduledDate: string | null,
+  checklist?: ChecklistItem[],
 ): Task => ({
   id,
   title,
@@ -417,6 +468,8 @@ const makeSeedTask = (
   elapsedSeconds: 0,
   done,
   scheduledDate,
+  ...(done && scheduledDate ? { completedOn: scheduledDate } : {}),
+  ...(checklist ? { checklist } : {}),
 });
 
 /** Build initial seed tasks anchored to real calendar dates with zero predetermined time. */
@@ -427,20 +480,24 @@ export function createSeedTasks(todayISO: string = toLocalDateISO()): Task[] {
   const dPlus2 = addDaysISO(todayISO, 2);
 
   return [
-    makeSeedTask('design', 'Design the next chapter', 'launch', false, todayISO),
-    makeSeedTask('impression', 'Make the first impression feel effortless', 'launch', false, todayISO),
-    makeSeedTask('essay', 'Draft this week’s essay', 'write', false, todayISO),
-    makeSeedTask('run', 'Easy 5 km. Leave the headphones at home.', 'run', false, todayISO),
-    makeSeedTask('chapter', 'Read a chapter, take a few notes', 'learn', true, todayISO),
-    makeSeedTask('ideas', 'Map the ideas worth pursuing', 'launch', true, todayISO),
-    makeSeedTask('explore', 'Explore three directions', 'launch', true, dMinus2),
-    makeSeedTask('read', 'Read for 30 minutes', 'learn', true, dMinus2),
-    makeSeedTask('prototype', 'Build the first prototype', 'launch', true, dMinus1),
-    makeSeedTask('hills', 'Hill repeats — stay consistent', 'run', true, dMinus1),
-    makeSeedTask('polish', 'Polish the details that matter', 'launch', false, dPlus1),
-    makeSeedTask('publish', 'Publish this week’s essay', 'write', false, dPlus1),
-    makeSeedTask('longrun', 'Long run · enjoy the route', 'run', false, dPlus2),
-    makeSeedTask('book', 'A slow morning with a good book', 'learn', false, dPlus2),
+    makeSeedTask('design', 'Outline the next milestone', 'north-1', false, todayISO, [
+      { id: 'design-1', title: 'Collect inputs', done: true },
+      { id: 'design-2', title: 'Draft the outline', done: false },
+      { id: 'design-3', title: 'Pick the first concrete step', done: false },
+    ]),
+    makeSeedTask('impression', 'Clear one blocker', 'north-1', false, todayISO),
+    makeSeedTask('essay', 'Review this week’s notes', 'north-2', false, todayISO),
+    makeSeedTask('run', 'Practice a new skill for 30 minutes', 'north-3', false, todayISO),
+    makeSeedTask('chapter', 'Read a chapter, take a few notes', 'north-3', true, todayISO),
+    makeSeedTask('ideas', 'Write down three ideas worth pursuing', 'north-1', true, todayISO),
+    makeSeedTask('explore', 'Explore three directions', 'north-1', true, dMinus2),
+    makeSeedTask('read', 'Prepare for the next session', 'north-2', true, dMinus2),
+    makeSeedTask('prototype', 'Build a first rough version', 'north-1', true, dMinus1),
+    makeSeedTask('hills', 'Summarize one topic on a single page', 'north-2', true, dMinus1),
+    makeSeedTask('polish', 'Polish the details that matter', 'north-1', false, dPlus1),
+    makeSeedTask('publish', 'Hand in the weekly assignment', 'north-2', false, dPlus1),
+    makeSeedTask('longrun', 'Deep-dive into something new', 'north-3', false, dPlus2),
+    makeSeedTask('book', 'A slow morning with a good book', 'north-3', false, dPlus2),
   ];
 }
 
@@ -451,7 +508,101 @@ export function seedData(todayISO: string = toLocalDateISO()): QuestData {
     tasks: createSeedTasks(todayISO),
     activeTimer: { taskId: 'design', startedAtTimestamp: null },
     weeklyFloorGoal: DEFAULT_WEEKLY_FLOOR_GOAL,
+    dailyFloorGoal: DEFAULT_DAILY_FLOOR_GOAL,
   };
+}
+
+/** Count of a task's checklist steps (done / total). */
+export function checklistProgress(task: Pick<Task, 'checklist'>): { done: number; total: number } {
+  const list = task.checklist ?? [];
+  return { done: list.filter(i => i.done).length, total: list.length };
+}
+
+export type DayScorecard = DailyReviewSnapshot & {
+  executionPercent: number | null;
+  floorPercent: number;
+};
+
+/**
+ * Objective scorecard for one local calendar day.
+ * Execution = completed vs planned (one-time tasks + routines due); Focus = logged seconds vs daily floor.
+ * Score (0-100) = 50% execution + 50% focus floor (or 100% focus floor when nothing was planned).
+ */
+export function computeDayScorecard(
+  tasks: Task[],
+  routines: Routine[],
+  dateISO: string,
+  dailyFloorGoalHours: number,
+): DayScorecard {
+  const dateSet = new Set([dateISO]);
+  let plannedCount = 0;
+  let completedCount = 0;
+  let focusSeconds = 0;
+  const byNorthStar: Record<string, number> = {};
+
+  for (const task of tasks) {
+    const creditDate = task.done ? (task.completedOn ?? task.scheduledDate) : null;
+    const plannedHere = task.scheduledDate === dateISO || creditDate === dateISO;
+    if (plannedHere) plannedCount += 1;
+    if (task.done && creditDate === dateISO) completedCount += 1;
+    const secs = taskSecondsOnDates(task, dateSet);
+    if (secs > 0) {
+      focusSeconds += secs;
+      const key = task.questId || '__none__';
+      byNorthStar[key] = (byNorthStar[key] ?? 0) + secs;
+    }
+  }
+
+  for (const routine of routines) {
+    const log = routine.logsByDate[dateISO];
+    const due = isRoutineScheduledOnDate(routine, dateISO);
+    if (due || log?.done) plannedCount += 1;
+    if (log?.done) completedCount += 1;
+    const secs = log && log.seconds > 0 ? Math.floor(log.seconds) : 0;
+    if (secs > 0) {
+      focusSeconds += secs;
+      const key = routine.questId || '__none__';
+      byNorthStar[key] = (byNorthStar[key] ?? 0) + secs;
+    }
+  }
+
+  const floorHours =
+    Number.isFinite(dailyFloorGoalHours) && dailyFloorGoalHours > 0
+      ? dailyFloorGoalHours
+      : DEFAULT_DAILY_FLOOR_GOAL;
+  const floorSeconds = Math.round(floorHours * 3600);
+  const floorRatio = floorSeconds > 0 ? Math.min(1, focusSeconds / floorSeconds) : 0;
+  const executionRatio = plannedCount > 0 ? Math.min(1, completedCount / plannedCount) : null;
+  const score =
+    executionRatio === null
+      ? Math.round(floorRatio * 100)
+      : Math.round(executionRatio * 50 + floorRatio * 50);
+
+  return {
+    plannedCount,
+    completedCount,
+    focusSeconds,
+    floorSeconds,
+    score,
+    byNorthStar,
+    executionPercent: executionRatio === null ? null : Math.round(executionRatio * 100),
+    floorPercent: floorSeconds > 0 ? Math.round((focusSeconds / floorSeconds) * 100) : 0,
+  };
+}
+
+/** True when every one-time task planned for `dateISO` is done (and at least one existed). */
+export function isDayWon(tasks: Task[], dateISO: string): boolean {
+  const planned = tasks.filter(t => t.scheduledDate === dateISO);
+  return planned.length > 0 && planned.every(t => t.done);
+}
+
+/** Short label for a score: used on rings and history rows. */
+export function scoreLabel(score: number): string {
+  if (score >= 90) return 'Outstanding';
+  if (score >= 75) return 'Strong';
+  if (score >= 50) return 'Solid';
+  if (score >= 25) return 'Slow';
+  return 'Off day';
 }
 
 /** Format seconds upward as MM:SS (or HH:MM:SS once >= 60 minutes). */
@@ -1297,8 +1448,8 @@ export type InlineQuestTagResult = {
 };
 
 /**
- * Parse an inline `#tag` (e.g. `#work`, `#health`) against active quests.
- * Matches quest name prefixes or word prefixes case-insensitively, returning the matched quest
+ * Parse an inline `#tag` (e.g. `#1`, `#2`, `#3`, or a North Star name prefix) against active North Stars.
+ * Matches North Star slot index or name prefixes case-insensitively, returning the matched item
  * and the title with matched `#tag` tokens stripped.
  */
 export function parseInlineQuestTag(input: string, activeQuests: Quest[]): InlineQuestTagResult {
@@ -1318,6 +1469,15 @@ export function parseInlineQuestTag(input: string, activeQuests: Quest[]): Inlin
 
     let bestQuest: Quest | null = null;
     let bestScore = 0;
+
+    // `#1`, `#2`, `#3` pick North Stars by position
+    if (/^[1-9]$/.test(query)) {
+      const byIndex = candidates[Number(query) - 1];
+      if (byIndex) {
+        bestQuest = byIndex;
+        bestScore = 4;
+      }
+    }
 
     for (const q of candidates) {
       const nameLower = q.name.trim().toLowerCase();

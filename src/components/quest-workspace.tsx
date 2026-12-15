@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   Archive,
@@ -12,13 +12,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Compass,
   CornerDownLeft,
   Download,
   Ellipsis,
   Filter,
   GripVertical,
-  Layers3,
   Lock,
+  Moon,
   Pause,
   Pencil,
   Play,
@@ -28,7 +29,10 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -37,8 +41,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useQuest } from '@/components/quest-state';
 import { QuickRankDialog } from '@/components/QuickRankDialog';
 import { RoutineDialog, RoutinesSection } from '@/components/RoutinesSection';
+import { ChecklistPill, TaskChecklist } from '@/components/TaskChecklist';
+import { getFocusDesktop, type DesktopSettings } from '@/lib/desktop-bridge';
+import { secondsByQuest, weekDaysFrom } from '@/lib/analytics';
 import {
   addDaysISO,
+  checklistProgress,
   computeQuestEffortMetrics,
   formatCompletedHours,
   formatCompletedSteps,
@@ -51,7 +59,9 @@ import {
   formatWeekHeading,
   getDaySelectOptions,
   getWeekDaysISO,
+  getWeekStartISO,
   isRoutineScheduledOnDate,
+  MAX_NORTH_STARS,
   MAX_OPEN_TASKS_PER_DAY,
   parseDuration,
   parseInlineQuestTag,
@@ -84,7 +94,7 @@ function QuestPicker({
   value,
   onChange,
   trigger,
-  ariaLabel = 'Select quest',
+  ariaLabel = 'Select North Star',
   align = 'start',
   side = 'bottom',
   onOpenChange,
@@ -150,7 +160,7 @@ function QuestPicker({
           }}
         >
           {activeQuests.length === 0 ? (
-            <p className="quest-picker-empty">No active quests</p>
+            <p className="quest-picker-empty">No active North Stars</p>
           ) : (
             activeQuests.map((q, idx) => {
               const selected = q.id === value;
@@ -197,7 +207,7 @@ export function QuestBadge({
     return (
       <span className="quest-badge" style={questStyle(q)}>
         <span className="quest-dot" />
-        {q?.name ?? 'No quest'}
+        {q?.name ?? 'No North Star'}
       </span>
     );
   }
@@ -205,18 +215,18 @@ export function QuestBadge({
     <QuestPicker
       value={questId}
       onChange={onChange}
-      ariaLabel={`Change quest for task`}
+      ariaLabel={`Change North Star for task`}
       trigger={
         <button
           type="button"
           className="quest-badge quest-badge-interactive"
           style={questStyle(q)}
-          aria-label={`Change quest: ${q?.name ?? 'No quest'}`}
-          title="Click to change quest"
+          aria-label={`Change North Star: ${q?.name ?? 'No North Star'}`}
+          title="Click to change North Star"
           onClick={e => e.stopPropagation()}
         >
           <span className="quest-dot" />
-          <span>{q?.name ?? 'No quest'}</span>
+          <span>{q?.name ?? 'No North Star'}</span>
         </button>
       }
     />
@@ -235,11 +245,26 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
     clearAllData,
     importBackup,
     setRankDialogOpen,
+    settings,
+    setSettings,
   } = useQuest();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
+  const [desktopSettings, setDesktopSettings] = useState<DesktopSettings | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const desktop = getFocusDesktop();
+    if (!desktop?.getDesktopSettings) return;
+    let active = true;
+    void desktop.getDesktopSettings().then(s => {
+      if (active) setDesktopSettings(s);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const exportBackup = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -260,7 +285,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         ['/', 'Home'],
         ['/plan', 'Plan'],
         ['/focus', 'Focus'],
-        ['/quests', 'Quests'],
+        ['/quests', 'North Stars'],
         ['/overview', 'Overview'],
         ['/review', 'Review'],
       ] as const
@@ -305,8 +330,20 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         ]
       : [];
     const todayPendingCount = tasks.filter(t => !t.done && t.scheduledDate === todayISO).length;
-    const rankAction =
-      todayPendingCount >= 2 &&
+    const focusActions = [
+      ...(!q || 'close out daily review evening prime tomorrow'.includes(q)
+        ? [
+            {
+              key: 'daily-closeout',
+              group: 'Focus actions',
+              label: 'Close out today & prime tomorrow',
+              icon: <Moon />,
+              closeOnRun: true,
+              run: () => navigate({ to: '/review' }),
+            },
+          ]
+        : []),
+      ...(todayPendingCount >= 2 &&
       (!q ||
         'prioritize today rank decide next order'.includes(q) ||
         'prioritize today’s tasks'.includes(q))
@@ -323,7 +360,48 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
               },
             },
           ]
-        : [];
+        : []),
+    ];
+    const desktop = getFocusDesktop();
+    const prefActions = [
+      {
+        key: 'toggle-sound',
+        group: 'Preferences',
+        label: `Completion sounds: ${settings.sound ? 'On' : 'Off'}`,
+        icon: settings.sound ? <Volume2 /> : <VolumeX />,
+        closeOnRun: false,
+        run: () => setSettings({ sound: !settings.sound }),
+      },
+      ...(desktop?.isElectron && desktop.openQuickCapture
+        ? [
+            {
+              key: 'quick-capture',
+              group: 'Preferences',
+              label: `Quick capture idea (${desktopSettings?.hotkey ?? 'Ctrl+Shift+Space'})`,
+              icon: <Zap />,
+              closeOnRun: true,
+              run: () => desktop.openQuickCapture?.(),
+            },
+          ]
+        : []),
+      ...(desktop?.isElectron && desktop.setDesktopSettings && desktopSettings
+        ? [
+            {
+              key: 'toggle-login-launch',
+              group: 'Preferences',
+              label: `Start in background at login: ${desktopSettings.launchAtLogin ? 'On' : 'Off'}`,
+              icon: <Compass />,
+              closeOnRun: false,
+              run: () => {
+                const nextVal = !desktopSettings.launchAtLogin;
+                void desktop.setDesktopSettings?.({ launchAtLogin: nextVal }).then(updated => {
+                  setDesktopSettings(updated);
+                });
+              },
+            },
+          ]
+        : []),
+    ].filter(a => !q || a.label.toLowerCase().includes(q) || a.group.toLowerCase().includes(q));
     const dataActions = [
       {
         key: 'export-backup',
@@ -350,8 +428,8 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         run: () => clearAllData(),
       },
     ].filter(a => !q || a.label.toLowerCase().includes(q) || a.group.toLowerCase().includes(q));
-    return [...views, ...rankAction, ...found, ...create, ...dataActions];
-  }, [query, tasks, navigate, startTimer, addTask, activeQuests, todayISO, data, clearAllData, setRankDialogOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+    return [...views, ...focusActions, ...found, ...create, ...prefActions, ...dataActions];
+  }, [query, tasks, navigate, startTimer, addTask, activeQuests, todayISO, data, clearAllData, setRankDialogOpen, settings, setSettings, desktopSettings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => setIndex(0), [query]);
 
@@ -476,7 +554,7 @@ export function WorkspaceHeader() {
             { to: '/', label: 'Home' },
             { to: '/plan', label: 'Plan' },
             { to: '/focus', label: 'Focus' },
-            { to: '/quests', label: 'Quests' },
+            { to: '/quests', label: 'North Stars' },
             { to: '/overview', label: 'Overview' },
             { to: '/review', label: 'Review' },
           ] as const
@@ -496,7 +574,9 @@ export function WorkspaceHeader() {
         <span>Search or jump...</span>
         <kbd>⌘ K</kbd>
       </Button>
-      <span className="profile-avatar">N</span>
+      <span className="profile-avatar" aria-hidden="true">
+        <Compass className="w-4 h-4" />
+      </span>
     </header>
   );
 
@@ -515,27 +595,114 @@ export function WorkspaceHeader() {
 }
 
 export function WorkTracker() {
-  const { todayHours, weekHours, weeklyFloorGoal, setWeeklyFloorGoal } = useQuest();
+  const {
+    todayHours,
+    weekHours,
+    weeklyFloorGoal,
+    setWeeklyFloorGoal,
+    dailyFloorGoal,
+    setDailyFloorGoal,
+    todayScorecard,
+  } = useQuest();
   const [open, setOpen] = useState(false);
+  const [dailyOpen, setDailyOpen] = useState(false);
   const [goalInput, setGoalInput] = useState(String(weeklyFloorGoal));
+  const [dailyInput, setDailyInput] = useState(String(dailyFloorGoal));
   const goalFieldId = useId();
+  const dailyFieldId = useId();
 
   useEffect(() => {
     if (open) setGoalInput(String(weeklyFloorGoal));
   }, [open, weeklyFloorGoal]);
 
+  useEffect(() => {
+    if (dailyOpen) setDailyInput(String(dailyFloorGoal));
+  }, [dailyOpen, dailyFloorGoal]);
+
   const parsedGoal = Number(goalInput);
   const goalInvalid = !Number.isFinite(parsedGoal) || parsedGoal <= 0;
+  const parsedDaily = Number(dailyInput);
+  const dailyInvalid = !Number.isFinite(parsedDaily) || parsedDaily <= 0 || parsedDaily > 24;
   const pct = weeklyFloorGoal > 0 ? Math.min(100, (weekHours / weeklyFloorGoal) * 100) : 0;
+
+  const ringRadius = 17;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const dayPct = Math.min(100, Math.max(0, todayScorecard.score));
 
   return (
     <div className="work-tracker">
+      <div className="day-ring-wrap" title={`Today's score: ${dayPct}/100`}>
+        <svg className="day-ring-svg" viewBox="0 0 42 42" aria-hidden="true">
+          <circle className="day-ring-bg" cx="21" cy="21" r={ringRadius} />
+          <circle
+            className={`day-ring-fill ${dayPct >= 80 ? 'is-strong' : ''}`}
+            cx="21"
+            cy="21"
+            r={ringRadius}
+            strokeDasharray={ringCircumference}
+            strokeDashoffset={ringCircumference * (1 - dayPct / 100)}
+          />
+        </svg>
+        <span className="day-ring-value tabular-nums">{dayPct}</span>
+      </div>
       <div className="today-hours">
         <strong>
           {todayHours.toFixed(1)}
           <span>h</span>
         </strong>
-        <span>today</span>
+        <span>
+          today{' '}
+          <Popover open={dailyOpen} onOpenChange={setDailyOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="floor-target-btn"
+                aria-label="Edit daily floor goal"
+              >
+                / {dailyFloorGoal}h
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              side="bottom"
+              collisionPadding={12}
+              className="glass-popover floor-popover"
+            >
+              <form
+                className="menu-form"
+                onSubmit={e => {
+                  e.preventDefault();
+                  if (dailyInvalid) return;
+                  setDailyFloorGoal(parsedDaily);
+                  setDailyOpen(false);
+                }}
+              >
+                <label htmlFor={dailyFieldId}>
+                  Daily focus floor (hours)
+                  <input
+                    id={dailyFieldId}
+                    type="number"
+                    min={0.5}
+                    max={24}
+                    step="0.5"
+                    value={dailyInput}
+                    onChange={e => setDailyInput(e.target.value)}
+                    aria-invalid={dailyInvalid}
+                    autoFocus
+                  />
+                </label>
+                <div className="menu-actions">
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setDailyOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={dailyInvalid}>
+                    Save
+                  </Button>
+                </div>
+              </form>
+            </PopoverContent>
+          </Popover>
+        </span>
       </div>
       <div className="week-tracker">
         <div className="progress-track">
@@ -598,29 +765,43 @@ export function WorkTracker() {
   );
 }
 
-function QuestPill({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const { activeQuests, questOf } = useQuest();
-  const selectedQuest = questOf(value);
+function NorthStarDots({
+  value,
+  onChange,
+  matchedByTag = false,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  matchedByTag?: boolean;
+}) {
+  const { activeQuests } = useQuest();
+  if (activeQuests.length === 0) return null;
   return (
-    <label
-      className="quest-pill"
-      style={questStyle(selectedQuest)}
-      title={selectedQuest?.name ?? 'No quest'}
+    <div
+      className={`north-star-dots ${matchedByTag ? 'is-tag-matched' : ''}`}
+      role="radiogroup"
+      aria-label="North Star for new task"
     >
-      <span className="quest-dot" />
-      <select
-        aria-label="Quest for new task"
-        value={value}
-        onChange={e => onChange(e.target.value)}
-      >
-        {activeQuests.length === 0 && <option value="">No quest</option>}
-        {activeQuests.map(q => (
-          <option key={q.id} value={q.id}>
-            {q.name}
-          </option>
-        ))}
-      </select>
-    </label>
+      {activeQuests.slice(0, MAX_NORTH_STARS).map((q, idx) => {
+        const selected = q.id === value;
+        return (
+          <button
+            key={q.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-label={`${q.name} (shortcut #${idx + 1})`}
+            title={`${q.name} · press #${idx + 1} or Alt+${idx + 1}`}
+            className={`north-star-dot-pill ${selected ? 'selected' : ''}`}
+            style={questStyle(q)}
+            onClick={() => onChange(q.id)}
+          >
+            <span className="quest-dot" />
+            {selected && <span className="north-star-dot-name">{q.name}</span>}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -686,21 +867,21 @@ export function TaskInput({
   };
 
   const ariaLabel = isQuestInline
-    ? `Add task to ${fixedQuestName ?? 'quest'}`
+    ? `Add task to ${fixedQuestName ?? 'North Star'}`
     : targetDate === null
       ? 'Add task to backlog'
       : isCompact
         ? `Add task for ${formatShortDateLabel(targetDate)}`
-        : 'Add quest work';
+        : 'Add North Star work';
 
   const placeholder =
     isDayFull && useBacklogFallback
       ? 'Add task to Backlog...'
       : isQuestInline
-        ? 'Add task to this quest'
+        ? 'Add task to this North Star'
         : isCompact
           ? 'Add task...'
-          : 'Add quest work...';
+          : 'Add a task... (or #1 #2 #3)';
 
   const submitForm = () => {
     const cleanTitle = questId ? title.trim() : inlineTag.cleanTitle;
@@ -775,6 +956,14 @@ export function TaskInput({
             onKeyDown={e => {
               if (e.key === 'Enter' && e.nativeEvent.isComposing) {
                 e.preventDefault();
+                return;
+              }
+              if (e.altKey && !questId && (e.key === '1' || e.key === '2' || e.key === '3')) {
+                const picked = activeQuests[Number(e.key) - 1];
+                if (picked) {
+                  e.preventDefault();
+                  handleSelectQuest(picked.id);
+                }
               }
             }}
           />
@@ -785,7 +974,7 @@ export function TaskInput({
                   value={quest}
                   onChange={handleSelectQuest}
                   onOpenChange={handlePickerOpenChange}
-                  ariaLabel="Quest for new task"
+                  ariaLabel="North Star for new task"
                   align="end"
                   trigger={
                     <TooltipTrigger asChild>
@@ -793,8 +982,8 @@ export function TaskInput({
                         type="button"
                         className={`compact-quest-dot-btn ${inlineTag.quest ? 'is-tag-matched' : ''}`}
                         style={questStyle(selectedQuestObj)}
-                        aria-label={`Quest for new task (${selectedQuestObj?.name ?? 'No quest'})`}
-                        title={selectedQuestObj?.name ?? 'No quest'}
+                        aria-label={`North Star for new task (${selectedQuestObj?.name ?? 'No North Star'})`}
+                        title={selectedQuestObj?.name ?? 'No North Star'}
                       >
                         <span className="quest-dot" />
                       </button>
@@ -802,7 +991,7 @@ export function TaskInput({
                   }
                 />
                 <TooltipContent side="top" sideOffset={6} className="glass-tooltip">
-                  {selectedQuestObj?.name ?? 'No quest'}
+                  {selectedQuestObj?.name ?? 'No North Star'}
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
@@ -814,30 +1003,30 @@ export function TaskInput({
               value={quest}
               onChange={handleSelectQuest}
               onOpenChange={handlePickerOpenChange}
-              ariaLabel="Choose quest category"
+              ariaLabel="Choose North Star"
               trigger={
                 <button
                   type="button"
                   className={`compact-quest-pill ${inlineTag.quest ? 'is-tag-matched' : ''}`}
                   style={questStyle(selectedQuestObj)}
-                  aria-label={`Selected quest: ${selectedQuestObj?.name ?? 'No quest'}`}
+                  aria-label={`Selected North Star: ${selectedQuestObj?.name ?? 'No North Star'}`}
                 >
                   <span className="quest-dot" />
                   <span className="compact-quest-pill-name">
-                    {selectedQuestObj?.name ?? 'No quest'}
+                    {selectedQuestObj?.name ?? 'No North Star'}
                   </span>
                   <ChevronDown className="compact-quest-pill-chevron" />
                 </button>
               }
             />
-            <div className="compact-quest-dots" role="group" aria-label="Quick quest dots">
+            <div className="compact-quest-dots" role="group" aria-label="Quick North Star dots">
               {activeQuests.map(q => (
                 <button
                   key={q.id}
                   type="button"
                   className={`compact-quick-dot ${q.id === quest ? 'selected' : ''}`}
                   style={questStyle(q)}
-                  aria-label={`Select quest ${q.name}`}
+                  aria-label={`Select North Star ${q.name}`}
                   aria-pressed={q.id === quest}
                   title={q.name}
                   onClick={() => handleSelectQuest(q.id)}
@@ -880,10 +1069,24 @@ export function TaskInput({
         onKeyDown={e => {
           if (e.key === 'Enter' && e.nativeEvent.isComposing) {
             e.preventDefault();
+            return;
+          }
+          if (e.altKey && !questId && (e.key === '1' || e.key === '2' || e.key === '3')) {
+            const picked = activeQuests[Number(e.key) - 1];
+            if (picked) {
+              e.preventDefault();
+              handleSelectQuest(picked.id);
+            }
           }
         }}
       />
-      {!questId && <QuestPill value={quest} onChange={handleSelectQuest} />}
+      {!questId && (
+        <NorthStarDots
+          value={quest}
+          onChange={handleSelectQuest}
+          matchedByTag={Boolean(inlineTag.quest)}
+        />
+      )}
       {variant === 'default' && (
         <div className="placement-controls">
           <Button
@@ -1003,13 +1206,13 @@ function TaskMenu({ task }: { task: Task }) {
           </label>
           <div className="menu-row">
             <label htmlFor={questSelectId}>
-              Quest
+              North Star
               <select
                 id={questSelectId}
                 value={questId}
                 onChange={e => setQuestId(e.target.value)}
               >
-                {questMissing && <option value={questId}>No quest</option>}
+                {questMissing && <option value={questId}>No North Star</option>}
                 {availableQuests.map(q => (
                   <option key={q.id} value={q.id}>
                     {q.name}
@@ -1128,10 +1331,17 @@ export function TaskCard({
     canScheduleOnDate,
   } = useQuest();
   const navigate = useNavigate();
+  const [checklistOpen, setChecklistOpen] = useState(false);
   const active = task.id === activeId && !task.done;
   const elapsed = elapsedOf(task);
   const showTimePill = elapsed > 0 || (active && running);
   const reopenBlocked = task.done && !canScheduleOnDate(task.scheduledDate, task.id);
+  const { total: checklistTotal } = checklistProgress(task);
+
+  const handleCompleteClick = (e: MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    complete(task.id, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+  };
 
   const dropClass =
     dragProps?.dropPosition === 'before'
@@ -1180,7 +1390,7 @@ export function TaskCard({
               : undefined
           }
           aria-label={`${task.done ? 'Reopen' : 'Complete'} ${task.title}`}
-          onClick={() => complete(task.id)}
+          onClick={handleCompleteClick}
         >
           <Check />
         </Button>
@@ -1188,6 +1398,13 @@ export function TaskCard({
           questId={task.questId}
           onChange={nextQuestId => updateTask(task.id, { questId: nextQuestId })}
         />
+        {(!compact || checklistTotal > 0) && (
+          <ChecklistPill
+            task={task}
+            expanded={checklistOpen}
+            onToggle={() => setChecklistOpen(v => !v)}
+          />
+        )}
         <div className="inline-timer">
           {showTimePill && <span>{formatTime(elapsed)}</span>}
           {!task.done && (
@@ -1211,30 +1428,94 @@ export function TaskCard({
         </div>
         {!compact && !task.done && <GripVertical className="task-grip" />}
       </div>
+      {checklistOpen && <TaskChecklist task={task} mode="card" />}
     </article>
   );
 }
 
+const SPRINT_PRESETS: Array<{ label: string; minutes: number | null }> = [
+  { label: 'Open', minutes: null },
+  { label: '25m', minutes: 25 },
+  { label: '45m', minutes: 45 },
+  { label: '60m', minutes: 60 },
+];
+
 export function FocusPod({ full = false }: { full?: boolean }) {
-  const { tasks, activeId, running, toggleTimer, startTimer, complete, elapsedOf } = useQuest();
+  const { tasks, activeId, running, toggleTimer, startTimer, complete, elapsedOf, questOf } =
+    useQuest();
   const navigate = useNavigate();
   const active = tasks.find(t => t.id === activeId && !t.done);
+  const [sprintMinutes, setSprintMinutes] = useState<number | null>(null);
+  const [sprintBaseSeconds, setSprintBaseSeconds] = useState<number>(0);
+
+  useEffect(() => {
+    setSprintMinutes(null);
+    setSprintBaseSeconds(0);
+  }, [active?.id]);
+
+  const elapsed = active ? elapsedOf(active) : 0;
+  const sprintTargetSeconds = sprintMinutes ? sprintMinutes * 60 : 0;
+  const sprintProgressSeconds = sprintMinutes ? Math.max(0, elapsed - sprintBaseSeconds) : 0;
+  const sprintPct =
+    sprintTargetSeconds > 0 ? Math.min(100, (sprintProgressSeconds / sprintTargetSeconds) * 100) : 0;
+  const sprintDone = sprintTargetSeconds > 0 && sprintProgressSeconds >= sprintTargetSeconds;
+
+  const activeChecklist = active ? checklistProgress(active) : { done: 0, total: 0 };
+  const checklistAllDone = activeChecklist.total > 0 && activeChecklist.done === activeChecklist.total;
+  const activeQuest = active ? questOf(active.questId) : undefined;
 
   return (
-    <section className={`focus-pod ${full ? 'full-pod' : ''}`}>
+    <section
+      className={`focus-pod ${full ? 'full-pod' : ''}`}
+      style={questStyle(activeQuest)}
+    >
       <div className="pod-topline">
         <span>
           <span className={`status-dot ${running ? 'running' : ''}`} />
           {running ? 'RUNNING' : 'PAUSED'}
         </span>
+        {active && (
+          <div className="sprint-presets" role="group" aria-label="Sprint target">
+            {SPRINT_PRESETS.map(p => {
+              const selected = sprintMinutes === p.minutes;
+              return (
+                <button
+                  key={p.label}
+                  type="button"
+                  aria-pressed={selected}
+                  className={`sprint-pill ${selected ? 'selected' : ''}`}
+                  onClick={() => {
+                    setSprintMinutes(p.minutes);
+                    setSprintBaseSeconds(elapsed);
+                  }}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <Sparkles />
       </div>
       <div className="pod-content">
         {active ? (
           <>
             <QuestBadge questId={active.questId} />
-            <div className="stopwatch">{formatTime(elapsedOf(active))}</div>
+            <div className="stopwatch">{formatTime(elapsed)}</div>
+            {sprintMinutes !== null && (
+              <div className={`sprint-bar-wrap ${sprintDone ? 'is-done' : ''}`}>
+                <div className="sprint-bar-track" aria-hidden="true">
+                  <span style={{ width: `${sprintPct}%` }} />
+                </div>
+                <span className="sprint-bar-label tabular-nums">
+                  {sprintDone
+                    ? `${sprintMinutes}m sprint reached`
+                    : `${formatTime(Math.max(0, sprintTargetSeconds - sprintProgressSeconds))} left in ${sprintMinutes}m sprint`}
+                </span>
+              </div>
+            )}
             <h2>{active.title}</h2>
+            {(full || activeChecklist.total > 0) && <TaskChecklist task={active} mode="focus" />}
             <div className="pod-controls">
               <Button
                 className="pod-play"
@@ -1252,9 +1533,15 @@ export function FocusPod({ full = false }: { full?: boolean }) {
               </Button>
               <Button
                 variant="outline"
-                className="pod-complete-btn"
+                className={`pod-complete-btn ${checklistAllDone ? 'is-ready' : ''}`}
                 aria-label={`Complete ${active.title}`}
-                onClick={() => complete(active.id)}
+                onClick={e => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  complete(active.id, {
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                  });
+                }}
               >
                 <Check />
                 Complete Task
@@ -1397,11 +1684,27 @@ function useTaskDragAndDrop({ promoteTopIfPaused }: { promoteTopIfPaused: boolea
 }
 
 export function HomeView() {
-  const { tasks, activeQuests, todayISO, rankDialogOpen, setRankDialogOpen } = useQuest();
+  const {
+    tasks,
+    activeQuests,
+    todayISO,
+    rankDialogOpen,
+    setRankDialogOpen,
+    dayWon,
+    dayWonBannerDismissed,
+    dismissDayWonBanner,
+    dailyReviews,
+  } = useQuest();
+  const navigate = useNavigate();
   const [filter, setFilter] = useState(false);
   const [quest, setQuest] = useState('all');
   const [doneExpanded, setDoneExpanded] = useState(true);
   const { makeCardDragProps } = useTaskDragAndDrop({ promoteTopIfPaused: true });
+
+  const todayLocked = Boolean(dailyReviews[todayISO]?.lockedAt);
+  const isEvening = typeof window !== 'undefined' && new Date().getHours() >= 18;
+  const showEveningNudge = isEvening && !todayLocked;
+  const showDayWonBanner = dayWon && !dayWonBannerDismissed && !todayLocked;
 
   const activeFilterQuest =
     quest === 'all' || activeQuests.some(q => q.id === quest) ? quest : 'all';
@@ -1430,16 +1733,61 @@ export function HomeView() {
   return (
     <main className="main-content">
       <div className="page-heading">
-        <div>
+        <div className="home-heading-left">
           <h1 suppressHydrationWarning>{formatLongDate(todayISO)}</h1>
+          {showEveningNudge && (
+            <button
+              type="button"
+              className="evening-nudge-pill"
+              onClick={() => navigate({ to: '/review' })}
+            >
+              <Moon aria-hidden="true" />
+              Close out your day · 90s
+            </button>
+          )}
+          {todayLocked && (
+            <button
+              type="button"
+              className="evening-nudge-pill is-locked"
+              onClick={() => navigate({ to: '/review' })}
+            >
+              <Lock aria-hidden="true" />
+              Tomorrow locked in
+            </button>
+          )}
         </div>
         <WorkTracker />
       </div>
+      {showDayWonBanner && (
+        <div className="day-won-banner" role="status">
+          <div className="day-won-banner-copy">
+            <Sparkles aria-hidden="true" />
+            <div>
+              <strong>Day won.</strong>
+              <span>Every planned task for today is done. Ready to close out &amp; prime tomorrow?</span>
+            </div>
+          </div>
+          <div className="day-won-banner-actions">
+            <Button size="sm" onClick={() => navigate({ to: '/review' })}>
+              Close out day
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Dismiss day won banner"
+              onClick={dismissDayWonBanner}
+            >
+              <X />
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="home-grid">
         <section className="work-queue">
           <div className="section-heading">
             <h2>
-              QUEST WORK{' '}
+              NORTH STAR WORK{' '}
               <span
                 className={
                   allTodayPending.length >= MAX_OPEN_TASKS_PER_DAY
@@ -1467,7 +1815,7 @@ export function HomeView() {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Filter quest work"
+                aria-label="Filter North Star work"
                 className={filter ? 'filter-button selected' : 'filter-button'}
                 onClick={() => setFilter(!filter)}
               >
@@ -1478,11 +1826,11 @@ export function HomeView() {
           {filter && (
             <select
               className="quest-filter"
-              aria-label="Filter by quest"
+              aria-label="Filter by North Star"
               value={activeFilterQuest}
               onChange={e => setQuest(e.target.value)}
             >
-              <option value="all">All quests</option>
+              <option value="all">All North Stars</option>
               {activeQuests.map(q => (
                 <option key={q.id} value={q.id}>
                   {q.name}
@@ -2025,6 +2373,26 @@ export function FocusView() {
   );
 }
 
+function MiniTrend({ values }: { values: number[] }) {
+  const max = Math.max(0, ...values);
+  const pts = values
+    .map(
+      (v, i) =>
+        `${(i / Math.max(1, values.length - 1)) * 64},${max > 0 ? 18 - (v / max) * 14 : 18}`,
+    )
+    .join(' ');
+  return (
+    <svg
+      className="north-star-spark"
+      viewBox="0 0 64 20"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <polyline points={pts} />
+    </svg>
+  );
+}
+
 function QuestDialog({
   quest,
   open,
@@ -2036,19 +2404,21 @@ function QuestDialog({
 }) {
   const { addQuest, updateQuest, deleteQuest } = useQuest();
   const [name, setName] = useState('');
+  const [why, setWhy] = useState('');
   const [color, setColor] = useState<QuestColor>('glacier');
 
   useEffect(() => {
     if (open) {
       setName(quest?.name ?? '');
+      setWhy(quest?.why ?? '');
       setColor(quest?.color ?? 'glacier');
     }
   }, [open, quest]);
 
   const submit = () => {
     if (!name.trim()) return;
-    if (quest) updateQuest(quest.id, { name: name.trim(), color });
-    else addQuest(name, color);
+    if (quest) updateQuest(quest.id, { name: name.trim(), color, why });
+    else addQuest(name, color, why);
     onOpenChange(false);
   };
 
@@ -2056,7 +2426,7 @@ function QuestDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="glass-dialog">
         <DialogHeader>
-          <DialogTitle>{quest ? 'Edit quest' : 'New quest'}</DialogTitle>
+          <DialogTitle>{quest ? 'Edit North Star' : 'Set North Star'}</DialogTitle>
         </DialogHeader>
         <form
           className="menu-form"
@@ -2066,12 +2436,21 @@ function QuestDialog({
           }}
         >
           <label>
-            Title
+            Name
             <input
               autoFocus
               value={name}
               onChange={e => setName(e.target.value)}
-              placeholder="e.g. Learn Spanish"
+              placeholder="e.g. North Star 1"
+            />
+          </label>
+          <label>
+            Why it matters (optional)
+            <input
+              value={why}
+              maxLength={140}
+              onChange={e => setWhy(e.target.value)}
+              placeholder="One line on where this direction takes you"
             />
           </label>
           <fieldset>
@@ -2122,7 +2501,7 @@ function QuestDialog({
               </Button>
             )}
             <Button type="submit" disabled={!name.trim()}>
-              {quest ? 'Save' : 'Create quest'}
+              {quest ? 'Save' : 'Set North Star'}
             </Button>
           </DialogFooter>
         </form>
@@ -2132,35 +2511,46 @@ function QuestDialog({
 }
 
 export function QuestsView() {
-  const { tasks, routines, activeRoutines, quests, activeQuests, updateQuest, todayISO } =
-    useQuest();
+  const {
+    tasks,
+    routines,
+    activeRoutines,
+    quests,
+    activeQuests,
+    canAddNorthStar,
+    updateQuest,
+    todayISO,
+  } = useQuest();
   const [dialog, setDialog] = useState<{ open: boolean; quest?: Quest }>({ open: false });
   const archived = quests.filter(q => q.archived);
   const effortMetrics = useMemo(
     () => computeQuestEffortMetrics(activeQuests, tasks, routines),
     [activeQuests, tasks, routines],
   );
+  const currentWeekStart = useMemo(() => getWeekStartISO(todayISO), [todayISO]);
+  const fourWeekStarts = useMemo(
+    () => Array.from({ length: 4 }, (_, i) => addDaysISO(currentWeekStart, (i - 3) * 7)),
+    [currentWeekStart],
+  );
+  const emptySlots = Math.max(0, MAX_NORTH_STARS - activeQuests.length);
 
   return (
     <main className="main-content">
       <div className="page-heading">
         <div>
-          <h1>Your quests</h1>
+          <h1>North Stars</h1>
+          <p className="analytics-sub">Three directions every task moves forward</p>
         </div>
         <div className="quests-actions">
           <span className="quiet-label">
-            {activeQuests.length} {activeQuests.length === 1 ? 'thing' : 'things'} worth showing up
-            for
+            <span />
+            {activeQuests.length} of {MAX_NORTH_STARS} directions active
           </span>
-          <Button onClick={() => setDialog({ open: true })}>
-            <Plus />
-            New Quest
-          </Button>
         </div>
       </div>
       <TooltipProvider delayDuration={150}>
-        <div className="quests-grid">
-          {activeQuests.map(quest => {
+        <div className="quests-grid north-stars-grid">
+          {activeQuests.slice(0, MAX_NORTH_STARS).map((quest, idx) => {
             const related = tasks.filter(t => t.questId === quest.id);
             const metrics = effortMetrics.get(quest.id) ?? {
               completedSteps: 0,
@@ -2169,23 +2559,33 @@ export function QuestsView() {
             };
             const completedHoursLabel = formatCompletedHours(metrics.completedSeconds);
             const tooltipText = formatEffortTooltip(metrics.completedSteps, metrics.sharePercent);
+            const trendValues = fourWeekStarts.map(
+              ws => secondsByQuest(tasks, weekDaysFrom(ws), [quest], routines).byQuest.get(quest.id) ?? 0,
+            );
 
             return (
-              <section className="quest-overview" style={questStyle(quest)} key={quest.id}>
+              <section className="quest-overview north-star-card" style={questStyle(quest)} key={quest.id}>
                 <div className="quest-overview-top">
-                  <div className="quest-overview-icon">
-                    <Layers3 />
+                  <div className="north-star-head-left">
+                    <div className="quest-overview-icon">
+                      <Compass />
+                    </div>
+                    <span className="north-star-index tabular-nums">#{idx + 1}</span>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Edit ${quest.name}`}
-                    onClick={() => setDialog({ open: true, quest })}
-                  >
-                    <Pencil />
-                  </Button>
+                  <div className="north-star-head-right">
+                    <MiniTrend values={trendValues} />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Edit ${quest.name}`}
+                      onClick={() => setDialog({ open: true, quest })}
+                    >
+                      <Pencil />
+                    </Button>
+                  </div>
                 </div>
                 <h2>{quest.name}</h2>
+                {quest.why && <p className="north-star-why">{quest.why}</p>}
                 <p className="quest-done-metric">
                   <span>{formatCompletedSteps(metrics.completedSteps)}</span>
                   {completedHoursLabel && (
@@ -2242,6 +2642,23 @@ export function QuestsView() {
               </section>
             );
           })}
+          {Array.from({ length: emptySlots }, (_, i) => {
+            const slotNumber = activeQuests.length + i + 1;
+            return (
+              <button
+                key={`empty-slot-${slotNumber}`}
+                type="button"
+                className="north-star-empty-slot"
+                onClick={() => setDialog({ open: true })}
+              >
+                <span className="north-star-empty-icon">
+                  <Plus />
+                </span>
+                <strong>Set North Star {slotNumber}</strong>
+                <span>Choose a direction and why it matters</span>
+              </button>
+            );
+          })}
         </div>
       </TooltipProvider>
       {archived.length > 0 && (
@@ -2260,6 +2677,12 @@ export function QuestsView() {
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={!canAddNorthStar}
+                title={
+                  canAddNorthStar
+                    ? `Restore ${q.name}`
+                    : `All ${MAX_NORTH_STARS} North Star slots are full — archive one to restore`
+                }
                 onClick={() => updateQuest(q.id, { archived: false })}
               >
                 <ArchiveRestore />

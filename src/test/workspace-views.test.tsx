@@ -17,6 +17,7 @@ import {
   WorkspaceHeader,
 } from '@/components/quest-workspace';
 import { OverviewView } from '@/components/OverviewView';
+import { ReviewView } from '@/components/ReviewView';
 import { WeeklyReviewView, weekRangeLabel } from '@/components/WeeklyReviewView';
 import {
   addDaysISO,
@@ -43,7 +44,8 @@ function renderAt(path: string) {
     createRoute({ getParentRoute: () => rootRoute, path: '/focus', component: FocusView }),
     createRoute({ getParentRoute: () => rootRoute, path: '/quests', component: QuestsView }),
     createRoute({ getParentRoute: () => rootRoute, path: '/overview', component: OverviewView }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/review', component: WeeklyReviewView }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/review', component: () => <ReviewView initialTab="weekly" /> }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/closeout', component: () => <ReviewView initialTab="today" /> }),
   ]);
   const router = createRouter({
     routeTree: testRouteTree,
@@ -83,12 +85,12 @@ describe('Focus workspace views', () => {
 
     // Unstarted task cards do NOT show 00:00 time pills (only FocusPod shows 00:00)
     const designCard = screen
-      .getByRole('heading', { level: 3, name: 'Design the next chapter' })
+      .getByRole('heading', { level: 3, name: 'Outline the next milestone' })
       .closest('article')!;
     expect(within(designCard).queryByText('00:00')).not.toBeInTheDocument();
 
     // Clicking Play on a task card starts timer and auto-jumps to /focus in Zen running state
-    fireEvent.click(within(designCard).getByRole('button', { name: 'Start Design the next chapter' }));
+    fireEvent.click(within(designCard).getByRole('button', { name: 'Start Outline the next milestone' }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/focus');
@@ -101,7 +103,7 @@ describe('Focus workspace views', () => {
     expect(upNextSection.className).toContain('opacity-0');
 
     // Complete Task button is present in Focus Pod
-    const completeBtn = screen.getByRole('button', { name: 'Complete Design the next chapter' });
+    const completeBtn = screen.getByRole('button', { name: 'Complete Outline the next milestone' });
     expect(completeBtn).toBeInTheDocument();
 
     // Pause, go back to Home, and verify clicking Play inside the Home Single-Task Focus Pod also jumps to /focus
@@ -125,11 +127,11 @@ describe('Focus workspace views', () => {
 
     const essayHeading = await screen.findByRole('heading', {
       level: 3,
-      name: 'Draft this week’s essay',
+      name: 'Review this week’s notes',
     });
     const designHeading = screen.getByRole('heading', {
       level: 3,
-      name: 'Design the next chapter',
+      name: 'Outline the next milestone',
     });
     const essayCard = essayHeading.closest('article')!;
     const designCard = designHeading.closest('article')!;
@@ -169,14 +171,14 @@ describe('Focus workspace views', () => {
 
     await waitFor(() => {
       const pod = document.querySelector('.focus-pod')!;
-      expect(within(pod as HTMLElement).getByText('Draft this week’s essay')).toBeInTheDocument();
+      expect(within(pod as HTMLElement).getByText('Review this week’s notes')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('link', { name: 'Plan' }));
     expect(await screen.findByText(formatWeekHeading(currentWeek))).toBeInTheDocument();
     expect(screen.getByText('TODAY')).toBeInTheDocument();
 
-    const planEssayCard = screen.getByText('Draft this week’s essay').closest('article')!;
+    const planEssayCard = screen.getByText('Review this week’s notes').closest('article')!;
     const nextWeekBtn = screen.getByRole('button', { name: 'Next week' });
 
     fireEvent.dragStart(planEssayCard, { dataTransfer });
@@ -194,34 +196,39 @@ describe('Focus workspace views', () => {
     fireEvent.click(nextWeekBtn);
     await waitFor(() => {
       expect(screen.getByText(formatWeekHeading(nextWeek))).toBeInTheDocument();
-      expect(screen.getByText('Draft this week’s essay')).toBeInTheDocument();
+      expect(screen.getByText('Review this week’s notes')).toBeInTheDocument();
     });
   });
 
-  it('syncs newly created quests across views and adds today tasks inline from Quests view', async () => {
+  it('enforces 3 North Star slots, syncs across views, and adds today tasks inline from North Stars view', async () => {
     const todayISO = toLocalDateISO(new Date());
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     renderAt('/quests');
 
-    const newQuestBtn = await screen.findByRole('button', { name: /New Quest/i });
-    fireEvent.click(newQuestBtn);
+    // Starts with 3 active placeholder North Stars — no "New Quest" button when all 3 slots are filled
+    expect(await screen.findByRole('heading', { name: 'North Star 1' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'North Star 2' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'North Star 3' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Set North Star/i })).not.toBeInTheDocument();
 
-    const titleInput = await screen.findByPlaceholderText('e.g. Learn Spanish');
-    // Finite target steps input is removed
-    expect(screen.queryByLabelText(/Target steps/i)).not.toBeInTheDocument();
+    // Archive North Star 3 to free slot #3, then fill it with a custom North Star
+    fireEvent.click(screen.getByRole('button', { name: 'Edit North Star 3' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive' }));
 
-    fireEvent.change(titleInput, { target: { value: 'Sample Quest' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create quest' }));
+    const emptySlotBtn = await screen.findByRole('button', { name: /Set North Star 3/i });
+    fireEvent.click(emptySlotBtn);
+
+    const titleInput = await screen.findByPlaceholderText('e.g. North Star 1');
+    fireEvent.change(titleInput, { target: { value: 'Learn Japanese' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set North Star' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Sample Quest' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Learn Japanese' })).toBeInTheDocument();
     });
 
-    const questSection = screen.getByRole('heading', { name: 'Sample Quest' }).closest('section')!;
-    // Starts at 0 steps completed with 0% effort bar width and no fractional "of X" text
+    const questSection = screen.getByRole('heading', { name: 'Learn Japanese' }).closest('section')!;
     expect(within(questSection).getByText('0 steps completed')).toBeInTheDocument();
-    expect(within(questSection).queryByText(/\bof \d+ steps\b/i)).not.toBeInTheDocument();
     const effortMeter = within(questSection).getByRole('meter');
     expect(effortMeter).toHaveAttribute(
       'aria-label',
@@ -229,16 +236,16 @@ describe('Focus workspace views', () => {
     );
     expect(effortMeter.querySelector('span')).toHaveStyle({ width: '0%' });
 
-    const inlineInput = within(questSection).getByPlaceholderText('Add task to this quest');
-    fireEvent.change(inlineInput, { target: { value: 'Sample quest task' } });
+    const inlineInput = within(questSection).getByPlaceholderText('Add task to this North Star');
+    fireEvent.change(inlineInput, { target: { value: 'Study kanji' } });
     fireEvent.submit(inlineInput.closest('form')!);
 
     await waitFor(() => {
-      expect(within(questSection).getByText('Sample quest task')).toBeInTheDocument();
+      expect(within(questSection).getByText('Study kanji')).toBeInTheDocument();
     });
 
     // Completing the task increments the cumulative done counter to 1 step completed
-    fireEvent.click(within(questSection).getByRole('button', { name: 'Complete Sample quest task' }));
+    fireEvent.click(within(questSection).getByRole('button', { name: 'Complete Study kanji' }));
     await waitFor(() => {
       expect(within(questSection).getByText('1 step completed')).toBeInTheDocument();
     });
@@ -246,10 +253,9 @@ describe('Focus workspace views', () => {
       /^1 step completed \(\d+% of total completed steps\)$/,
     );
 
-    // Reopen the task so it remains visible on Home for the cross-view sync check below
     const savedBeforeHome = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     const createdTask = savedBeforeHome.tasks.find(
-      (t: { title: string }) => t.title === 'Sample quest task',
+      (t: { title: string }) => t.title === 'Study kanji',
     );
     expect(createdTask.scheduledDate).toBe(todayISO);
     expect(createdTask.elapsedSeconds).toBe(0);
@@ -257,11 +263,11 @@ describe('Focus workspace views', () => {
 
     fireEvent.click(screen.getByRole('link', { name: 'Home' }));
     await waitFor(() => {
-      expect(screen.getByText('Sample quest task')).toBeInTheDocument();
+      expect(screen.getByText('Study kanji')).toBeInTheDocument();
     });
-    const questDropdown = screen.getByLabelText('Quest for new task');
+    const dotGroup = screen.getByRole('radiogroup', { name: 'North Star for new task' });
     expect(
-      within(questDropdown).getByRole('option', { name: 'Sample Quest' }),
+      within(dotGroup).getByRole('radio', { name: /Learn Japanese/i }),
     ).toBeInTheDocument();
 
     // Command palette includes Clear Demo Data / Start Fresh and Export / Import JSON Backup
@@ -403,7 +409,7 @@ describe('Focus workspace views', () => {
     // Pair 1: design vs impression -> defer impression to tomorrow
     fireEvent.click(
       within(dialog).getByRole('button', {
-        name: 'Move Make the first impression feel effortless to tomorrow',
+        name: 'Move Clear one blocker to tomorrow',
       }),
     );
     // Pair 2: design vs essay -> press '2' (essay wins)
@@ -411,10 +417,10 @@ describe('Focus workspace views', () => {
     // Pair 3: essay vs run -> press '2' (run wins #1!)
     fireEvent.keyDown(window, { key: '2' });
 
-    // Result screen shows #1 Easy 5 km... and Apply order
+    // Result screen shows #1 Practice a new skill for 30 minutes and Apply order
     const resultList = await within(dialog).findByRole('list', { name: 'Ranked order for today' });
     const items = within(resultList).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('Easy 5 km. Leave the headphones at home.');
+    expect(items[0]).toHaveTextContent('Practice a new skill for 30 minutes');
     expect(within(dialog).getByText('1 task queued for tomorrow.')).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole('button', { name: /Apply order/i }));
@@ -423,7 +429,7 @@ describe('Focus workspace views', () => {
       // #1 is selected in the Focus Pod and sits at the top of Today
       const pod = document.querySelector('.focus-pod')!;
       expect(
-        within(pod as HTMLElement).getByText('Easy 5 km. Leave the headphones at home.'),
+        within(pod as HTMLElement).getByText('Practice a new skill for 30 minutes'),
       ).toBeInTheDocument();
       const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
       expect(saved.tasks.find((t: { id: string }) => t.id === 'impression')?.scheduledDate).toBe(
@@ -540,7 +546,7 @@ describe('Focus workspace views', () => {
 
     renderAt('/plan');
 
-    const designCard = (await screen.findByText('Design the next chapter')).closest('article')!;
+    const designCard = (await screen.findByText('Outline the next milestone')).closest('article')!;
     const dataTransfer = {
       data: {} as Record<string, string>,
       setData(key: string, val: string) {
@@ -574,7 +580,7 @@ describe('Focus workspace views', () => {
     });
 
     // Dragging onto "→ Next week" shifts scheduledDate by +7 days
-    const runCard = screen.getByText('Easy 5 km. Leave the headphones at home.').closest('article')!;
+    const runCard = screen.getByText('Practice a new skill for 30 minutes').closest('article')!;
     fireEvent.dragStart(runCard, { dataTransfer });
     const dockForWeek = await screen.findByRole('region', { name: 'Quick drop dock' });
     const nextWeekZone = within(dockForWeek).getByText('→ Next week');
@@ -591,8 +597,8 @@ describe('Focus workspace views', () => {
     });
 
     // 1-click quick-move "→ Tomorrow" in TaskMenu moves task immediately and closes popover
-    const essayCard = screen.getByText('Draft this week’s essay').closest('article')!;
-    fireEvent.click(within(essayCard).getByRole('button', { name: 'Options for Draft this week’s essay' }));
+    const essayCard = screen.getByText('Review this week’s notes').closest('article')!;
+    fireEvent.click(within(essayCard).getByRole('button', { name: 'Options for Review this week’s notes' }));
     const tomorrowBtn = await screen.findByRole('button', { name: '→ Tomorrow' });
     fireEvent.click(tomorrowBtn);
 
@@ -605,29 +611,29 @@ describe('Focus workspace views', () => {
     });
   });
 
-  it('supports frosted QuestPicker categorization, expand-on-focus in Plan, inline #tags, and 1-click QuestBadge editing', async () => {
+  it('supports frosted North Star picker, expand-on-focus in Plan, inline #tags, and 1-click badge editing', async () => {
     const todayISO = toLocalDateISO(new Date());
     const tomorrowISO = addDaysISO(todayISO, 1);
 
     renderAt('/plan');
 
-    // Compact TaskInput expands on focus and exposes full quest pill + 1-click colored dots
+    // Compact TaskInput expands on focus and exposes full North Star pill + 1-click colored dots
     const todayInput = await screen.findByLabelText(
       `Add task for ${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}`,
     );
-    expect(screen.queryByRole('group', { name: 'Quick quest dots' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Quick North Star dots' })).not.toBeInTheDocument();
 
     fireEvent.focus(todayInput);
-    expect(await screen.findByRole('group', { name: 'Quick quest dots' })).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Quick North Star dots' })).toBeInTheDocument();
 
-    // Open frosted QuestPicker popover and pick "Run a half marathon"
-    const questPill = screen.getByRole('button', { name: /Selected quest:/i });
+    // Open frosted picker popover and pick "North Star 3"
+    const questPill = screen.getByRole('button', { name: /Selected North Star:/i });
     fireEvent.click(questPill);
-    const listbox = await screen.findByRole('listbox', { name: 'Choose quest category' });
-    fireEvent.click(within(listbox).getByRole('option', { name: 'Run a half marathon' }));
+    const listbox = await screen.findByRole('listbox', { name: 'Choose North Star' });
+    fireEvent.click(within(listbox).getByRole('option', { name: 'North Star 3' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Selected quest: Run a half marathon' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Selected North Star: North Star 3' })).toBeInTheDocument();
     });
 
     // Selection carries over to another day column's TaskInput (and HomeView)
@@ -639,36 +645,38 @@ describe('Focus workspace views', () => {
     const tomorrowInput = screen.getByLabelText(`Add task for ${tomorrowFormatted}`);
     fireEvent.focus(tomorrowInput);
     expect(
-      screen.getAllByRole('button', { name: 'Selected quest: Run a half marathon' }).length,
+      screen.getAllByRole('button', { name: 'Selected North Star: North Star 3' }).length,
     ).toBeGreaterThanOrEqual(1);
 
-    // Inline #tag live-selects quest and strips #tag on submit
-    fireEvent.change(tomorrowInput, { target: { value: 'Draft outline #write' } });
+    // Inline #2 shortcut live-selects North Star 2 and strips #2 on submit
+    fireEvent.change(tomorrowInput, { target: { value: 'Draft outline #2' } });
     fireEvent.submit(tomorrowInput.closest('form')!);
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
       const created = saved.tasks.find((t: { title: string }) => t.title === 'Draft outline');
       expect(created).toBeDefined();
-      expect(created.questId).toBe('write');
+      expect(created.questId).toBe('north-2');
       expect(created.scheduledDate).toBe(tomorrowISO);
     });
 
     // 1-click category edit via QuestBadge on any TaskCard
-    const designCard = screen.getByText('Design the next chapter').closest('article')!;
-    fireEvent.click(within(designCard).getByRole('button', { name: /Change quest:/i }));
-    const badgeListbox = await screen.findByRole('listbox', { name: 'Change quest for task' });
-    fireEvent.click(within(badgeListbox).getByRole('option', { name: 'Keep learning' }));
+    const designCard = screen.getByText('Outline the next milestone').closest('article')!;
+    fireEvent.click(within(designCard).getByRole('button', { name: /Change North Star:/i }));
+    const badgeListbox = await screen.findByRole('listbox', { name: 'Change North Star for task' });
+    fireEvent.click(within(badgeListbox).getByRole('option', { name: 'North Star 3' }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
-      expect(saved.tasks.find((t: { id: string }) => t.id === 'design')?.questId).toBe('learn');
+      expect(saved.tasks.find((t: { id: string }) => t.id === 'design')?.questId).toBe('north-3');
     });
 
-    // Last chosen quest ("Run a half marathon") carries over to HomeView
+    // Last chosen North Star ("North Star 3") carries over to HomeView's 3-dot picker
     fireEvent.click(screen.getByRole('link', { name: 'Home' }));
-    const homeSelect = (await screen.findByLabelText('Quest for new task')) as HTMLSelectElement;
-    expect(homeSelect.value).toBe('run');
+    const homeGroup = await screen.findByRole('radiogroup', { name: 'North Star for new task' });
+    expect(
+      within(homeGroup).getByRole('radio', { name: /North Star 3/i }),
+    ).toHaveAttribute('aria-checked', 'true');
   });
 
   it('displays multi-day paused and completed work per exact day in Weekly Review details', async () => {
@@ -681,7 +689,7 @@ describe('Focus workspace views', () => {
     data.tasks = [
       {
         id: 'multi-day-task',
-        title: 'Multi-day sample task',
+        title: 'Write research paper',
         questId: 'write',
         elapsedSeconds: 4500,
         timeByDate: { [mon]: 2700, [tue]: 1800 },
@@ -699,14 +707,14 @@ describe('Focus workspace views', () => {
     const monBtn = await screen.findByRole('button', { name: 'Inspect completed work on Mon' });
     fireEvent.click(monBtn);
     const monDetails = screen.getByRole('region', { name: 'Completed on Mon' });
-    expect(within(monDetails).getByText('Multi-day sample task')).toBeInTheDocument();
+    expect(within(monDetails).getByText('Write research paper')).toBeInTheDocument();
     expect(within(monDetails).getByText('45m')).toBeInTheDocument();
     expect(within(monDetails).getByText(/partial/i)).toBeInTheDocument();
 
     const tueBtn = screen.getByRole('button', { name: 'Inspect completed work on Tue' });
     fireEvent.click(tueBtn);
     const tueDetails = screen.getByRole('region', { name: 'Completed on Tue' });
-    expect(within(tueDetails).getByText('Multi-day sample task')).toBeInTheDocument();
+    expect(within(tueDetails).getByText('Write research paper')).toBeInTheDocument();
     expect(within(tueDetails).getByText('30m')).toBeInTheDocument();
     expect(within(tueDetails).queryByText(/partial/i)).not.toBeInTheDocument();
   });
@@ -723,39 +731,39 @@ describe('Focus workspace views', () => {
       {
         id: 't-multi',
         title: 'Multi-day work',
-        questId: 'launch',
+        questId: 'north-1',
         elapsedSeconds: 4500,
         timeByDate: { [today]: 1800, [otherSameWeekDay]: 2700 },
         done: false,
         scheduledDate: today,
       },
-      // Completed today: 1h on write
+      // Completed today: 1h on north-2
       {
         id: 't-today-done',
         title: 'Today done task',
-        questId: 'write',
+        questId: 'north-2',
         elapsedSeconds: 3600,
         timeByDate: { [today]: 3600 },
         done: true,
         completedOn: today,
         scheduledDate: today,
       },
-      // Completed earlier/other day this week: 1h on run
+      // Completed earlier/other day this week: 1h on north-3
       {
         id: 't-week-done',
         title: 'This week done task',
-        questId: 'run',
+        questId: 'north-3',
         elapsedSeconds: 3600,
         timeByDate: { [otherSameWeekDay]: 3600 },
         done: true,
         completedOn: otherSameWeekDay,
         scheduledDate: otherSameWeekDay,
       },
-      // Completed last week: 2h on launch
+      // Completed last week: 2h on north-1
       {
         id: 't-old-done',
         title: 'Prior week done task',
-        questId: 'launch',
+        questId: 'north-1',
         elapsedSeconds: 7200,
         timeByDate: { [priorWeekDay]: 7200 },
         done: true,
@@ -776,14 +784,14 @@ describe('Focus workspace views', () => {
     expect(weekTab).toHaveAttribute('aria-pressed', 'false');
     expect(allTab).toHaveAttribute('aria-pressed', 'false');
 
-    // Today KPIs: 1h 30m (30m launch + 1h write), 1 completed task
+    // Today KPIs: 1h 30m (30m north-1 + 1h north-2), 1 completed task
     expect(screen.getByText('Focus hours · today').closest('section')!).toHaveTextContent('1h 30m');
     expect(screen.getByText('Completed tasks · today').closest('section')!).toHaveTextContent('1');
 
-    // Today category cards show ONLY today's numbers (no week/all-time leak)
-    const launchCard = screen.getByRole('heading', { level: 3, name: 'Launch my idea' }).closest('button')!;
-    const writeCard = screen.getByRole('heading', { level: 3, name: 'Write every week' }).closest('button')!;
-    const runCard = screen.getByRole('heading', { level: 3, name: 'Run a half marathon' }).closest('button')!;
+    // Today North Star cards show ONLY today's numbers (no week/all-time leak)
+    const launchCard = screen.getByRole('heading', { level: 3, name: 'North Star 1' }).closest('button')!;
+    const writeCard = screen.getByRole('heading', { level: 3, name: 'North Star 2' }).closest('button')!;
+    const runCard = screen.getByRole('heading', { level: 3, name: 'North Star 3' }).closest('button')!;
     expect(launchCard).toHaveTextContent('0 steps completed');
     expect(launchCard).toHaveTextContent('30m');
     expect(launchCard).toHaveTextContent('33% of today');
@@ -821,7 +829,7 @@ describe('Focus workspace views', () => {
     expect(await screen.findByLabelText('4 of 5 open tasks today')).toHaveTextContent('4/5');
 
     // Add 5th task on Home -> hits 5/5 cap
-    const homeInput = screen.getByLabelText('Add quest work');
+    const homeInput = screen.getByLabelText('Add North Star work');
     fireEvent.change(homeInput, { target: { value: 'Fifth task today' } });
     fireEvent.submit(homeInput.closest('form')!);
 
@@ -829,7 +837,7 @@ describe('Focus workspace views', () => {
       expect(screen.getByLabelText('5 of 5 open tasks today')).toHaveTextContent('5/5');
       expect(screen.getByText(/5\/5 open tasks — complete or defer one to add more/i)).toBeInTheDocument();
     });
-    expect(screen.queryByLabelText('Add quest work')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Add North Star work')).not.toBeInTheDocument();
 
     // Completed tasks on Home cannot be reopened while Today is at 5/5
     const reopenChapterBtn = screen.getByRole('button', {
@@ -867,14 +875,14 @@ describe('Focus workspace views', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete Fifth task today' }));
     await waitFor(() => {
       expect(screen.getByLabelText('4 of 5 open tasks today')).toHaveTextContent('4/5');
-      expect(screen.getByLabelText('Add quest work')).toBeInTheDocument();
+      expect(screen.getByLabelText('Add North Star work')).toBeInTheDocument();
       expect(
         screen.getByRole('button', { name: 'Reopen Read a chapter, take a few notes' }),
       ).not.toBeDisabled();
     });
 
     // Re-add a 5th task on Home and verify Plan view shows Day full indicator for Today
-    const unlockedHomeInput = screen.getByLabelText('Add quest work');
+    const unlockedHomeInput = screen.getByLabelText('Add North Star work');
     fireEvent.change(unlockedHomeInput, { target: { value: 'Fill slot five' } });
     fireEvent.submit(unlockedHomeInput.closest('form')!);
     await waitFor(() => {
@@ -888,7 +896,7 @@ describe('Focus workspace views', () => {
     renderAt('/');
 
     // Fill Today to 5/5 one-time tasks first
-    const homeInput = await screen.findByLabelText('Add quest work');
+    const homeInput = await screen.findByLabelText('Add North Star work');
     fireEvent.change(homeInput, { target: { value: 'Fifth one-time task' } });
     fireEvent.submit(homeInput.closest('form')!);
     await waitFor(() => {
@@ -899,10 +907,10 @@ describe('Focus workspace views', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add recurring task' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Title'), {
-      target: { value: 'Routine A' },
+      target: { value: 'Daily Anki review' },
     });
-    fireEvent.change(within(dialog).getByLabelText('Category'), {
-      target: { value: 'learn' },
+    fireEvent.change(within(dialog).getByLabelText('North Star'), {
+      target: { value: 'north-3' },
     });
     fireEvent.change(within(dialog).getByLabelText('Set time (optional)'), {
       target: { value: '08:30' },
@@ -914,7 +922,7 @@ describe('Focus workspace views', () => {
 
     // Recurring task renders inside FIXED / ROUTINES with prominent 08:30 set time while Quest Work remains strictly 5/5
     const routinesRegion = await screen.findByRole('region', { name: 'Fixed recurring tasks' });
-    expect(within(routinesRegion).getByText('Routine A')).toBeInTheDocument();
+    expect(within(routinesRegion).getByText('Daily Anki review')).toBeInTheDocument();
     expect(within(routinesRegion).getByText('08:30')).toBeInTheDocument();
     expect(within(routinesRegion).getByText('Daily')).toBeInTheDocument();
     expect(within(routinesRegion).getByText('~30m')).toBeInTheDocument();
@@ -924,7 +932,7 @@ describe('Focus workspace views', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Plan' }));
     await screen.findByRole('heading', { level: 1, name: 'Plan the week' });
     expect(screen.getAllByText('08:30').length).toBe(7); // Daily routine appears on all 7 days of the week
-    expect(screen.getAllByText('Routine A').length).toBe(7);
+    expect(screen.getAllByText('Daily Anki review').length).toBe(7);
     expect(screen.getByText('Day full · 5/5')).toBeInTheDocument();
 
     // Return to Home and 1-click checkoff logs 30m -> updates Home WorkTracker to 0.5h today
@@ -932,7 +940,7 @@ describe('Focus workspace views', () => {
     const homeRoutines = await screen.findByRole('region', { name: 'Fixed recurring tasks' });
     fireEvent.click(
       within(homeRoutines).getByRole('button', {
-        name: 'Complete recurring task Routine A',
+        name: 'Complete recurring task Daily Anki review',
       }),
     );
     await waitFor(() => {
@@ -943,22 +951,24 @@ describe('Focus workspace views', () => {
     // Adjust today's rough time to 45m via the quick rough-time popover
     fireEvent.click(
       within(homeRoutines).getByRole('button', {
-        name: 'Adjust rough time for Routine A',
+        name: 'Adjust rough time for Daily Anki review',
       }),
     );
-    const preset45 = await screen.findByRole('button', { name: '45m' });
+    const preset45 = (await screen.findAllByRole('button', { name: '45m' })).find(el =>
+      el.classList.contains('routine-preset-btn'),
+    )!;
     fireEvent.click(preset45);
     await waitFor(() => {
       expect(within(homeRoutines).getByText('45m')).toBeInTheDocument();
       expect(document.querySelector('.today-hours')!).toHaveTextContent('0.8h');
     });
 
-    // Overview (defaults to Today) reflects the 45m rough time under Keep learning
+    // Overview (defaults to Today) reflects the 45m rough time under North Star 3
     fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
     const focusTodayCard = (await screen.findByText('Focus hours · today')).closest('section')!;
     expect(focusTodayCard).toHaveTextContent('45m');
     const learnCard = screen
-      .getByRole('heading', { level: 3, name: 'Keep learning' })
+      .getByRole('heading', { level: 3, name: 'North Star 3' })
       .closest('button')!;
     expect(learnCard).toHaveTextContent('45m');
 
@@ -970,7 +980,7 @@ describe('Focus workspace views', () => {
     });
     fireEvent.click(todayBarBtn);
     const details = screen.getByRole('region', { name: `Completed on ${todayWeekday}` });
-    expect(within(details).getByText('Routine A')).toBeInTheDocument();
+    expect(within(details).getByText('Daily Anki review')).toBeInTheDocument();
     expect(within(details).getByText(/recurring/i)).toBeInTheDocument();
     expect(within(details).getByText('45m')).toBeInTheDocument();
   });
@@ -985,7 +995,7 @@ describe('Focus workspace views', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add recurring task' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Title'), {
-      target: { value: 'Routine D' },
+      target: { value: 'Strength training' },
     });
     fireEvent.change(within(dialog).getByLabelText('Rough time (min)'), {
       target: { value: '60' },
@@ -998,7 +1008,7 @@ describe('Focus workspace views', () => {
     expect(within(dialog).getByText(/Sequence:/i)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add recurring task' }));
 
-    // On Home, Routine D sits inside the collapsible Off-day routines drawer (not scheduled today)
+    // On Home, Strength training sits inside the collapsible Off-day routines drawer (not scheduled today)
     const routinesRegion = await screen.findByRole('region', { name: 'Fixed recurring tasks' });
     const offDayToggle = within(routinesRegion).getByRole('button', {
       name: /Off-day routines · 1/i,
@@ -1006,13 +1016,13 @@ describe('Focus workspace views', () => {
     expect(offDayToggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(offDayToggle);
 
-    expect(within(routinesRegion).getByText('Routine D')).toBeInTheDocument();
+    expect(within(routinesRegion).getByText('Strength training')).toBeInTheDocument();
     expect(within(routinesRegion).getByText('Every 2 days')).toBeInTheDocument();
 
     // Completing early today credits 1.0h to Today and labels it "Early · off-day" without changing anchor date
     fireEvent.click(
       within(routinesRegion).getByRole('button', {
-        name: 'Complete recurring task Routine D early today',
+        name: 'Complete recurring task Strength training early today',
       }),
     );
     await waitFor(() => {
@@ -1034,6 +1044,53 @@ describe('Focus workspace views', () => {
     await screen.findByRole('heading', { level: 1, name: 'Plan the week' });
     expect(screen.getByText('Early')).toBeInTheDocument();
     // Appears at least 2+ times in the current week (today's early log + scheduled anchored days)
-    expect(screen.getAllByText('Routine D').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Strength training').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('supports mini checklists on TaskCard and in Focus mode, and completes the Daily Closeout & History flow', async () => {
+    renderAt('/');
+
+    // Seed task 'design' starts with 1/3 sub-steps done
+    const designCard = (
+      await screen.findByRole('heading', { level: 3, name: 'Outline the next milestone' })
+    ).closest('article')!;
+    const checklistBtn = within(designCard).getByRole('button', { name: /1 of 3 sub-steps done/i });
+    fireEvent.click(checklistBtn);
+
+    // Tick remaining two steps and add a new one inline
+    fireEvent.click(within(designCard).getByRole('button', { name: /Complete sub-step Draft the outline/i }));
+    fireEvent.click(
+      within(designCard).getByRole('button', { name: /Complete sub-step Pick the first concrete step/i }),
+    );
+    await waitFor(() => {
+      expect(within(designCard).getByRole('button', { name: /3 of 3 sub-steps done/i })).toBeInTheDocument();
+    });
+    // Complete button in FocusPod glows ready when all checklist steps are done
+    expect(document.querySelector('.pod-complete-btn.is-ready')).toBeTruthy();
+
+    // Open Daily Closeout
+    renderAt('/closeout');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Daily closeout' })).toBeInTheDocument();
+
+    // Rate day 8/10, add + and - chips, add note, and Lock in tomorrow
+    const ratingGroup = screen.getByRole('group', { name: 'Rate today from 1 to 10' });
+    fireEvent.click(within(ratingGroup).getByRole('button', { name: '8' }));
+
+    const plusInput = screen.getByLabelText(/What went well/i);
+    fireEvent.change(plusInput, { target: { value: 'Finished lab early' } });
+    fireEvent.keyDown(plusInput, { key: 'Enter' });
+
+    const minusInput = screen.getByLabelText(/What got in the way/i);
+    fireEvent.change(minusInput, { target: { value: 'Phone after lunch' } });
+    fireEvent.keyDown(minusInput, { key: 'Enter' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Lock in tomorrow/i }));
+    expect(await screen.findByText('Tomorrow is locked in.')).toBeInTheDocument();
+
+    // Switch to History tab and confirm the saved entry appears
+    fireEvent.click(screen.getByRole('tab', { name: /History/i }));
+    expect(await screen.findByText('8/10')).toBeInTheDocument();
+    expect(screen.getByText('+ Finished lab early')).toBeInTheDocument();
+    expect(screen.getByText('− Phone after lunch')).toBeInTheDocument();
   });
 });

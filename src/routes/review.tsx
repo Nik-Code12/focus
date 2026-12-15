@@ -1,16 +1,16 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { WeeklyReviewView } from '@/components/WeeklyReviewView';
+import { ReviewView } from '@/components/ReviewView';
 
 export const Route = createFileRoute('/review')({
   head: () => ({
     meta: [
-      { title: 'Weekly review · Focus' },
-      { name: 'description', content: 'Review how much of each week moved your categories forward.' },
-      { property: 'og:title', content: 'Weekly review · Focus' },
-      { property: 'og:description', content: 'Review how much of each week moved your categories forward.' },
+      { title: 'Review & Closeout · Focus' },
+      { name: 'description', content: 'Close out today in 90 seconds, browse your review history, and track weekly progress across your North Stars.' },
+      { property: 'og:title', content: 'Review & Closeout · Focus' },
+      { property: 'og:description', content: 'Close out today in 90 seconds, browse your review history, and track weekly progress across your North Stars.' },
       { property: 'og:type', content: 'website' },
       { name: 'twitter:card', content: 'summary_large_image' },
     ],
   }),
-  component: WeeklyReviewView,
+  component: () => <ReviewView />,
 });

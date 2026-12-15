@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quick Capture · Focus</title>
+    <style>
+      :root {
+        --fg: #1d2635;
+        --muted: #6c7a90;
+        --border: rgba(190, 202, 222, 0.72);
+        --glass: rgba(248, 250, 253, 0.94);
+        --pill: rgba(236, 241, 248, 0.85);
+        --glacier: #5499d8;
+        --rose: #dc6d7d;
+        --violet: #8e70df;
+        --green: #4ead76;
+        --teal: #3ea5b5;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+        color: var(--fg);
+        overflow: hidden;
+        user-select: none;
+      }
+      .shell {
+        margin: 10px;
+        border-radius: 16px;
+        background: var(--glass);
+        border: 1px solid rgba(255, 255, 255, 0.92);
+        box-shadow: 0 18px 44px -10px rgba(24, 40, 72, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        overflow: hidden;
+      }
+      .input-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+      }
+      .ring-icon {
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--fg);
+        border-radius: 50%;
+        position: relative;
+        flex: none;
+      }
+      .ring-icon::after {
+        content: '';
+        position: absolute;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--glacier);
+        border: 1.5px solid #fff;
+        top: -4px;
+        left: 7px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        font-size: 15px;
+        color: var(--fg);
+        font-family: inherit;
+      }
+      input::placeholder { color: var(--muted); opacity: 0.78; }
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 14px;
+        background: rgba(241, 245, 251, 0.65);
+      }
+      .stars {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex-wrap: nowrap;
+        overflow: hidden;
+      }
+      .star-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.6);
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.14s, border-color 0.14s, color 0.14s;
+        white-space: nowrap;
+      }
+      .star-btn:hover { background: #fff; color: var(--fg); }
+      .star-btn.selected {
+        background: #fff;
+        color: var(--fg);
+        border-color: var(--c, var(--glacier));
+        box-shadow: 0 1px 4px rgba(24, 40, 72, 0.08);
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--c, var(--glacier));
+        flex: none;
+      }
+      .key-hint {
+        font-size: 9.5px;
+        opacity: 0.55;
+        font-weight: 600;
+      }
+      .right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: none;
+      }
+      .target-btn {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--pill);
+        color: var(--fg);
+        font-size: 11px;
+        font-weight: 550;
+        cursor: pointer;
+      }
+      .target-btn.is-today {
+        border-color: var(--glacier);
+        background: rgba(84, 153, 216, 0.15);
+      }
+      .target-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .save-btn {
+        height: 28px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 0;
+        background: var(--fg);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .save-btn:disabled { opacity: 0.35; cursor: default; }
+      .hint-bar {
+        display: flex;
+        justify-content: space-between;
+        padding: 5px 16px 7px;
+        font-size: 10px;
+        color: var(--muted);
+        background: rgba(241, 245, 251, 0.45);
+      }
+      kbd {
+        padding: 1px 4px;
+        border-radius: 4px;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.75);
+        font-family: inherit;
+        font-size: 9.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <form class="shell" id="capture-form">
+      <div class="input-row">
+        <span class="ring-icon" aria-hidden="true"></span>
+        <input
+          id="idea-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Capture a task or idea..."
+          aria-label="Capture a task or idea"
+        />
+      </div>
+      <div class="footer">
+        <div class="stars" id="stars-row"></div>
+        <div class="right">
+          <button type="button" class="target-btn" id="target-btn" title="Press Tab to toggle Backlog / Today">
+            Backlog
+          </button>
+          <button type="submit" class="save-btn" id="save-btn" disabled>Save</button>
+        </div>
+      </div>
+      <div class="hint-bar">
+        <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> (or <kbd>Alt+1..3</kbd>) North Star</span>
+        <span><kbd>Tab</kbd> Backlog / Today · <kbd>Enter</kbd> Save · <kbd>Esc</kbd> Close</span>
+      </div>
+    </form>
+    <script>
+      const COLOR_MAP = {
+        rose: 'var(--rose)',
+        violet: 'var(--violet)',
+        green: 'var(--green)',
+        teal: 'var(--teal)',
+        glacier: 'var(--glacier)',
+      };
+
+      const form = document.getElementById('capture-form');
+      const input = document.getElementById('idea-input');
+      const starsRow = document.getElementById('stars-row');
+      const targetBtn = document.getElementById('target-btn');
+      const saveBtn = document.getElementById('save-btn');
+
+      let northStars = [];
+      let selectedId = '';
+      let target = 'backlog';
+      let todayFull = false;
+
+      function render() {
+        starsRow.innerHTML = '';
+        northStars.forEach((ns, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'star-btn' + (ns.id === selectedId ? ' selected' : '');
+          btn.style.setProperty('--c', COLOR_MAP[ns.color] || 'var(--glacier)');
+          btn.innerHTML =
+            '<span class="dot"></span>' +
+            '<span>' + escapeHtml(ns.name) + '</span>' +
+            '<span class="key-hint">' + (idx + 1) + '</span>';
+          btn.addEventListener('click', () => {
+            selectedId = ns.id;
+            render();
+            input.focus();
+          });
+          starsRow.appendChild(btn);
+        });
+
+        if (todayFull && target === 'today') target = 'backlog';
+        targetBtn.textContent = target === 'today' ? 'Today' : 'Backlog';
+        targetBtn.className = 'target-btn' + (target === 'today' ? ' is-today' : '');
+        targetBtn.disabled = todayFull && target === 'backlog';
+        saveBtn.disabled = !input.value.trim();
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        }[c]));
+      }
+
+      input.addEventListener('input', () => {
+        saveBtn.disabled = !input.value.trim();
+      });
+
+      targetBtn.addEventListener('click', () => {
+        if (todayFull) return;
+        target = target === 'backlog' ? 'today' : 'backlog';
+        render();
+        input.focus();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          window.quickCapture.close();
+          return;
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          if (!todayFull) {
+            target = target === 'backlog' ? 'today' : 'backlog';
+            render();
+          }
+          return;
+        }
+        const digit = e.key === '1' || e.key === '2' || e.key === '3' ? Number(e.key) : 0;
+        if (digit && (e.altKey || input.value === '')) {
+          const picked = northStars[digit - 1];
+          if (picked) {
+            e.preventDefault();
+            selectedId = picked.id;
+            render();
+          }
+        }
+      });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = input.value.trim();
+        if (!title) return;
+        window.quickCapture.submit({
+          title,
+          questId: selectedId,
+          target: todayFull ? 'backlog' : target,
+        });
+        input.value = '';
+        saveBtn.disabled = true;
+      });
+
+      window.quickCapture.onInit((meta) => {
+        northStars = Array.isArray(meta.northStars) ? meta.northStars.slice(0, 3) : [];
+        todayFull = Boolean(meta.todayFull);
+        if (!northStars.some((ns) => ns.id === selectedId)) {
+          selectedId = northStars[0] ? northStars[0].id : '';
+        }
+        target = 'backlog';
+        input.value = '';
+        render();
+        setTimeout(() => input.focus(), 20);
+      });
+    </script>
+  </body>
+</html>

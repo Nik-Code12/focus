@@ -12,6 +12,7 @@ import { type ReactNode } from "react";
 
 import { QuestProvider } from "@/components/quest-state";
 import { WorkspaceHeader } from "@/components/quest-workspace";
+import { CelebrationOverlay } from "@/components/CelebrationOverlay";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -77,10 +78,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Focus" },
-      { name: "description", content: "An intentional workspace for your quests, weekly planning, and focused progress." },
+      { name: "description", content: "An intentional workspace for your North Stars, daily closeout, and deep focus." },
       { name: "author", content: "Focus" },
       { property: "og:title", content: "Focus" },
-      { property: "og:description", content: "An intentional workspace for your quests, weekly planning, and focused progress." },
+      { property: "og:description", content: "An intentional workspace for your North Stars, daily closeout, and deep focus." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -125,7 +126,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <QuestProvider><WorkspaceHeader /><Outlet /></QuestProvider>
+      <QuestProvider><WorkspaceHeader /><Outlet /><CelebrationOverlay /></QuestProvider>
     </QueryClientProvider>
   );
 }

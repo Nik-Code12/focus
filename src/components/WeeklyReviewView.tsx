@@ -53,7 +53,7 @@ export function weekRangeLabel(startISO: string): string {
 
 const qColor = (q: Quest) => ({ '--quest-color': `var(--${q.color})` }) as React.CSSProperties;
 
-export function WeeklyReviewView() {
+export function WeeklyReviewView({ embedded = false }: { embedded?: boolean }) {
   const {
     tasks,
     routines,
@@ -189,15 +189,17 @@ export function WeeklyReviewView() {
   const insight = weekSeconds === 0
     ? 'No completed blocks logged in this week yet'
     : leadingCategory
-      ? `Leading category: ${quests.find(q => q.id === leadingCategory.questId)?.name ?? 'Uncategorized'} (${Math.round(leadingCategory.sharePercent)}%) · ${review.activeDaysCount} active ${review.activeDaysCount === 1 ? 'day' : 'days'}`
+      ? `Leading North Star: ${quests.find(q => q.id === leadingCategory.questId)?.name ?? 'Uncategorized'} (${Math.round(leadingCategory.sharePercent)}%) · ${review.activeDaysCount} active ${review.activeDaysCount === 1 ? 'day' : 'days'}`
       : `${formatHoursMinutes(weekSeconds)} logged · ${review.activeDaysCount} active ${review.activeDaysCount === 1 ? 'day' : 'days'}`;
 
+  const Container = embedded ? 'div' : 'main';
+
   return (
-    <main ref={reviewSurface} className={`main-content analytics weekly-review ${weekSeconds === 0 ? 'review-empty' : ''}`}>
+    <Container ref={reviewSurface as React.RefObject<HTMLDivElement & HTMLElement>} className={`${embedded ? 'analytics weekly-review embedded-weekly-review' : 'main-content analytics weekly-review'} ${weekSeconds === 0 ? 'review-empty' : ''}`}>
       <div className="page-heading">
         <div className="review-heading-copy">
-          <h1>Weekly review</h1>
-          <p className="analytics-sub">How much of the week moved your categories forward</p>
+          {!embedded && <h1>Weekly review</h1>}
+          {!embedded && <p className="analytics-sub">How much of the week moved your North Stars forward</p>}
           <p className="review-insight" role="status" aria-live="polite" aria-atomic="true" title={insight}>{insight}</p>
         </div>
         <div className="review-controls">
@@ -482,7 +484,7 @@ export function WeeklyReviewView() {
           </section>
           <div className="review-stack">
             <section className="glass-panel">
-              <h2 className="panel-label">Hours by category</h2>
+              <h2 className="panel-label">Hours by North Star</h2>
               <ul className="category-rows">
                 {ranked.map(({ q, s }) => (
                   <li key={q.id} style={qColor(q)}>
@@ -497,10 +499,10 @@ export function WeeklyReviewView() {
                   </li>
                 ))}
               </ul>
-              {ranked.length === 0 && <p className="review-kpi-caption">No category activity this week</p>}
+              {ranked.length === 0 && <p className="review-kpi-caption">No North Star activity this week</p>}
             </section>
             <section className="glass-panel">
-              <h2 className="panel-label">Category distribution</h2>
+              <h2 className="panel-label">North Star distribution</h2>
               <div className="segment-bar">
                 {segments.map(({ q, s }) => (
                   <span
@@ -684,6 +686,6 @@ export function WeeklyReviewView() {
       </TooltipProvider>
       </div>
       <WorkspaceFooter />
-    </main>
+    </Container>
   );
 }

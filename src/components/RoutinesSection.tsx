@@ -214,18 +214,18 @@ export function RoutineDialog({
               autoFocus
               value={title}
               onChange={e => setTitle(e.target.value)}
-              placeholder="e.g. Morning walk, Weekly review"
+              placeholder="e.g. Daily Anki review, Morning run"
             />
           </label>
           <div className="menu-row">
             <label htmlFor={questIdField}>
-              Category
+              North Star
               <select
                 id={questIdField}
                 value={questId}
                 onChange={e => setQuestId(e.target.value)}
               >
-                {availableQuests.length === 0 && <option value="">No category</option>}
+                {availableQuests.length === 0 && <option value="">No North Star</option>}
                 {availableQuests.map(q => (
                   <option key={q.id} value={q.id}>
                     {q.name}

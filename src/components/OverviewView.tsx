@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Layers3 } from 'lucide-react';
+import { Compass } from 'lucide-react';
 import { useQuest } from '@/components/quest-state';
 import {
   addDaysISO,
@@ -125,15 +125,17 @@ export function OverviewView() {
           <p className="kpi-value tabular-nums">{formatHoursMinutes(rangeSeconds)}</p>
         </section>
         <section className="glass-panel">
-          <h2 className="panel-label">Active categories</h2>
-          <p className="kpi-value tabular-nums">{String(activeQuests.length).padStart(2, '0')}</p>
+          <h2 className="panel-label">North Stars</h2>
+          <p className="kpi-value tabular-nums">
+            {String(activeQuests.length).padStart(2, '0')} <span>/ 03</span>
+          </p>
         </section>
         <section className="glass-panel">
           <h2 className="panel-label">Completed tasks · {activeRange.caption}</h2>
           <p className="kpi-value tabular-nums">{rangeCompletedCount}</p>
         </section>
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {activeQuests.map(q => {
           const questSecs = secondsMap.get(q.id) ?? 0;
           const sharePct = safePercent(questSecs, rangeSeconds);
@@ -148,10 +150,11 @@ export function OverviewView() {
             >
               <div className="category-top">
                 <span className="category-icon">
-                  <Layers3 />
+                  <Compass />
                 </span>
                 <div>
                   <h3>{q.name}</h3>
+                  {q.why && <p className="north-star-why-small">{q.why}</p>}
                   <p>{formatCompletedSteps(steps)}</p>
                 </div>
               </div>

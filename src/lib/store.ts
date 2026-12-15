@@ -1,12 +1,16 @@
 import {
   addDaysISO,
   canScheduleOpenTaskOnDate,
+  computeDayScorecard,
+  DEFAULT_DAILY_FLOOR_GOAL,
   DEFAULT_ROUTINE_MINUTES,
+  DEFAULT_SETTINGS,
   DEFAULT_WEEKLY_FLOOR_GOAL,
   getTaskTimeByDate,
   getWeekStartISO,
   isValidDateISO,
   isValidTimeHHMM,
+  MAX_NORTH_STARS,
   mergeTimeByDate,
   questColors,
   reconcileTimeByDate,
@@ -15,6 +19,10 @@ import {
   sumTimeByDate,
   toLocalDateISO,
   type ActiveTimer,
+  type ChecklistItem,
+  type DailyReviewEntry,
+  type DailyReviewSnapshot,
+  type FocusSettings,
   type Quest,
   type QuestColor,
   type QuestData,
@@ -45,13 +53,100 @@ function normalizeQuest(raw: unknown): Quest | null {
       ? Math.floor(q.historicalCompletedSteps)
       : undefined;
 
+  const why = typeof q.why === 'string' && q.why.trim() ? q.why.trim().slice(0, 140) : undefined;
+
   return {
     id: q.id,
     name: String(q.name ?? ''),
     color,
     archived: Boolean(q.archived),
+    ...(why ? { why } : {}),
     ...(historicalCompletedSteps ? { historicalCompletedSteps } : {}),
   };
+}
+
+function normalizeChecklist(raw: unknown): ChecklistItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const items: ChecklistItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Partial<ChecklistItem>;
+    const title = String(item.title ?? '').trim().slice(0, 200);
+    if (!title) continue;
+    items.push({
+      id: typeof item.id === 'string' && item.id ? item.id : `step-${items.length}-${title.length}`,
+      title,
+      done: Boolean(item.done),
+    });
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+function cleanChips(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((v): v is string => typeof v === 'string')
+    .map(v => v.trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 12);
+}
+
+function normalizeSnapshot(raw: unknown): DailyReviewSnapshot | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const s = raw as Partial<DailyReviewSnapshot>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  const byNorthStar: Record<string, number> = {};
+  if (s.byNorthStar && typeof s.byNorthStar === 'object') {
+    for (const [k, v] of Object.entries(s.byNorthStar)) {
+      if (num(v) > 0) byNorthStar[k] = Math.floor(num(v));
+    }
+  }
+  return {
+    plannedCount: Math.floor(num(s.plannedCount)),
+    completedCount: Math.floor(num(s.completedCount)),
+    focusSeconds: Math.floor(num(s.focusSeconds)),
+    floorSeconds: Math.floor(num(s.floorSeconds)),
+    score: Math.min(100, Math.round(num(s.score))),
+    byNorthStar,
+  };
+}
+
+function normalizeDailyReviews(raw: unknown): Record<string, DailyReviewEntry> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const entries: Record<string, DailyReviewEntry> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isValidDateISO(key) || !val || typeof val !== 'object') continue;
+    const item = val as Partial<DailyReviewEntry>;
+    const rating =
+      typeof item.rating === 'number' && Number.isInteger(item.rating) && item.rating >= 1 && item.rating <= 10
+        ? item.rating
+        : undefined;
+    const note = typeof item.note === 'string' && item.note.trim() ? item.note.slice(0, 500) : undefined;
+    const snapshot = normalizeSnapshot(item.snapshot);
+    entries[key] = {
+      ...(rating !== undefined ? { rating } : {}),
+      plus: cleanChips(item.plus),
+      minus: cleanChips(item.minus),
+      ...(note ? { note } : {}),
+      ...(snapshot ? { snapshot } : {}),
+      ...(typeof item.firstMoveTaskId === 'string' && item.firstMoveTaskId
+        ? { firstMoveTaskId: item.firstMoveTaskId }
+        : {}),
+      ...(typeof item.firstMoveTitle === 'string' && item.firstMoveTitle
+        ? { firstMoveTitle: item.firstMoveTitle.slice(0, 200) }
+        : {}),
+      ...(typeof item.lockedAt === 'string' && item.lockedAt ? { lockedAt: item.lockedAt } : {}),
+      updatedAt:
+        typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : new Date().toISOString(),
+    };
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
+}
+
+function normalizeSettings(raw: unknown): FocusSettings | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const s = raw as Partial<FocusSettings>;
+  return { sound: s.sound === undefined ? DEFAULT_SETTINGS.sound : Boolean(s.sound) };
 }
 
 function normalizeTimeByDate(raw: unknown): Record<string, number> | undefined {
@@ -92,6 +187,8 @@ function normalizeTask(raw: Task): Task {
     }
   }
 
+  const checklist = normalizeChecklist(raw.checklist);
+
   return {
     id: String(raw.id),
     title: String(raw.title ?? ''),
@@ -102,6 +199,7 @@ function normalizeTask(raw: Task): Task {
     ...(rankedOn ? { rankedOn } : {}),
     done: Boolean(raw.done),
     scheduledDate,
+    ...(checklist ? { checklist } : {}),
   };
 }
 
@@ -285,6 +383,14 @@ export function parseAndNormalizeData(
     : undefined;
 
   const weeklyReviews = normalizeWeeklyReviews(candidate.weeklyReviews);
+  const dailyReviews = normalizeDailyReviews(candidate.dailyReviews);
+  const settings = normalizeSettings(candidate.settings);
+  const dailyFloorGoal =
+    typeof candidate.dailyFloorGoal === 'number' &&
+    Number.isFinite(candidate.dailyFloorGoal) &&
+    candidate.dailyFloorGoal > 0
+      ? candidate.dailyFloorGoal
+      : DEFAULT_DAILY_FLOOR_GOAL;
   const routines = Array.isArray(candidate.routines)
     ? candidate.routines
         .map(r => normalizeRoutine(r, todayISO))
@@ -307,9 +413,29 @@ export function parseAndNormalizeData(
         ? candidate.weeklyFloorGoal
         : DEFAULT_WEEKLY_FLOOR_GOAL,
     ...(weeklyReviews ? { weeklyReviews } : {}),
+    dailyFloorGoal,
+    ...(dailyReviews ? { dailyReviews } : {}),
+    ...(settings ? { settings } : {}),
   };
 
-  return rolloverTasks(normalized, todayISO);
+  return promoteFirstMove(rolloverTasks(normalized, todayISO), todayISO);
+}
+
+/**
+ * If yesterday's closeout locked in a #1 First Move that is still open today,
+ * load it into the Focus Pod (only while the timer is paused).
+ */
+export function promoteFirstMove(data: QuestData, todayISO: string): QuestData {
+  if (data.activeTimer.startedAtTimestamp !== null) return data;
+  const yesterday = addDaysISO(todayISO, -1);
+  const firstMoveId = data.dailyReviews?.[yesterday]?.firstMoveTaskId;
+  if (!firstMoveId || data.activeTimer.taskId === firstMoveId) return data;
+  const task = data.tasks.find(t => t.id === firstMoveId);
+  if (!task || task.done || task.scheduledDate !== todayISO) return data;
+  // Only promote once per day: if the user already started something else today, keep it.
+  const workedToday = data.tasks.some(t => getTaskTimeByDate(t)[todayISO]);
+  if (workedToday) return data;
+  return { ...data, activeTimer: { taskId: firstMoveId, startedAtTimestamp: null } };
 }
 
 export function loadData(todayISO: string = toLocalDateISO()): QuestData {
@@ -728,20 +854,211 @@ export const actions = {
 
   addQuest(
     data: QuestData,
-    quest: { id: string; name: string; color: QuestColor },
+    quest: { id: string; name: string; color: QuestColor; why?: string | undefined },
   ): QuestData {
     if (!quest.name.trim()) return data;
+    if (data.quests.filter(q => !q.archived).length >= MAX_NORTH_STARS) return data;
+    const why = quest.why?.trim();
     return {
       ...data,
       quests: [
         ...data.quests,
-        { id: quest.id, name: quest.name.trim(), color: quest.color, archived: false },
+        {
+          id: quest.id,
+          name: quest.name.trim(),
+          color: quest.color,
+          archived: false,
+          ...(why ? { why: why.slice(0, 140) } : {}),
+        },
       ],
     };
   },
 
   updateQuest(data: QuestData, id: string, patch: Partial<Omit<Quest, 'id'>>): QuestData {
-    return { ...data, quests: data.quests.map(q => (q.id === id ? { ...q, ...patch } : q)) };
+    const existing = data.quests.find(q => q.id === id);
+    if (!existing) return data;
+    if (patch.archived === false && existing.archived) {
+      const activeCount = data.quests.filter(q => !q.archived).length;
+      if (activeCount >= MAX_NORTH_STARS) return data;
+    }
+    return {
+      ...data,
+      quests: data.quests.map(q => {
+        if (q.id !== id) return q;
+        const merged: Quest = { ...q, ...patch };
+        if (patch.why !== undefined) {
+          const why = patch.why.trim().slice(0, 140);
+          if (why) merged.why = why;
+          else delete merged.why;
+        }
+        return merged;
+      }),
+    };
+  },
+
+  addChecklistItem(data: QuestData, taskId: string, item: { id: string; title: string }): QuestData {
+    const title = item.title.trim().slice(0, 200);
+    if (!title) return data;
+    return {
+      ...data,
+      tasks: data.tasks.map(t =>
+        t.id === taskId
+          ? { ...t, checklist: [...(t.checklist ?? []), { id: item.id, title, done: false }] }
+          : t,
+      ),
+    };
+  },
+
+  toggleChecklistItem(data: QuestData, taskId: string, itemId: string): QuestData {
+    return {
+      ...data,
+      tasks: data.tasks.map(t =>
+        t.id === taskId && t.checklist
+          ? {
+              ...t,
+              checklist: t.checklist.map(i => (i.id === itemId ? { ...i, done: !i.done } : i)),
+            }
+          : t,
+      ),
+    };
+  },
+
+  renameChecklistItem(data: QuestData, taskId: string, itemId: string, title: string): QuestData {
+    const clean = title.trim().slice(0, 200);
+    if (!clean) return actions.removeChecklistItem(data, taskId, itemId);
+    return {
+      ...data,
+      tasks: data.tasks.map(t =>
+        t.id === taskId && t.checklist
+          ? { ...t, checklist: t.checklist.map(i => (i.id === itemId ? { ...i, title: clean } : i)) }
+          : t,
+      ),
+    };
+  },
+
+  removeChecklistItem(data: QuestData, taskId: string, itemId: string): QuestData {
+    return {
+      ...data,
+      tasks: data.tasks.map(t => {
+        if (t.id !== taskId || !t.checklist) return t;
+        const next = t.checklist.filter(i => i.id !== itemId);
+        if (next.length === 0) {
+          const { checklist: _removed, ...rest } = t;
+          return rest;
+        }
+        return { ...t, checklist: next };
+      }),
+    };
+  },
+
+  setDailyFloorGoal(data: QuestData, hours: number): QuestData {
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 24) return data;
+    return { ...data, dailyFloorGoal: Math.round(hours * 10) / 10 };
+  },
+
+  setSettings(data: QuestData, patch: Partial<FocusSettings>): QuestData {
+    return { ...data, settings: { ...DEFAULT_SETTINGS, ...(data.settings ?? {}), ...patch } };
+  },
+
+  /**
+   * Save (part of) a daily closeout. The objective snapshot is refreshed from live data
+   * for today; past days keep their frozen snapshot once one exists.
+   */
+  saveDailyReview(
+    data: QuestData,
+    dateISO: string,
+    patch: { rating?: number | null; plus?: string[]; minus?: string[]; note?: string },
+    now: number,
+  ): QuestData {
+    if (!isValidDateISO(dateISO)) return data;
+    const todayISO = toLocalDateISO(new Date(now));
+    const existing = data.dailyReviews?.[dateISO];
+    const nextRating =
+      patch.rating === null
+        ? undefined
+        : patch.rating !== undefined && Number.isInteger(patch.rating) && patch.rating >= 1 && patch.rating <= 10
+          ? patch.rating
+          : existing?.rating;
+    const nextNote = patch.note !== undefined ? patch.note.slice(0, 500) : existing?.note;
+    const liveCard = computeDayScorecard(
+      data.tasks,
+      data.routines ?? [],
+      dateISO,
+      data.dailyFloorGoal ?? DEFAULT_DAILY_FLOOR_GOAL,
+    );
+    const snapshot: DailyReviewSnapshot =
+      dateISO < todayISO && existing?.snapshot
+        ? existing.snapshot
+        : {
+            plannedCount: liveCard.plannedCount,
+            completedCount: liveCard.completedCount,
+            focusSeconds: liveCard.focusSeconds,
+            floorSeconds: liveCard.floorSeconds,
+            score: liveCard.score,
+            byNorthStar: liveCard.byNorthStar,
+          };
+    const entry: DailyReviewEntry = {
+      ...(existing ?? { plus: [], minus: [] }),
+      plus: patch.plus !== undefined ? cleanChips(patch.plus) : (existing?.plus ?? []),
+      minus: patch.minus !== undefined ? cleanChips(patch.minus) : (existing?.minus ?? []),
+      snapshot,
+      updatedAt: new Date(now).toISOString(),
+    };
+    if (nextRating !== undefined) entry.rating = nextRating;
+    else delete entry.rating;
+    if (nextNote && nextNote.trim()) entry.note = nextNote;
+    else delete entry.note;
+
+    return { ...data, dailyReviews: { ...(data.dailyReviews ?? {}), [dateISO]: entry } };
+  },
+
+  /**
+   * "Lock in tomorrow": freeze today's snapshot, record the #1 First Move,
+   * and rank that task first for tomorrow so it opens in the Focus Pod.
+   */
+  lockTomorrow(
+    data: QuestData,
+    reviewDateISO: string,
+    firstMoveTaskId: string | null,
+    now: number,
+  ): QuestData {
+    if (!isValidDateISO(reviewDateISO)) return data;
+    let next = actions.saveDailyReview(data, reviewDateISO, {}, now);
+    const tomorrowISO = addDaysISO(reviewDateISO, 1);
+    const firstMove = firstMoveTaskId
+      ? next.tasks.find(t => t.id === firstMoveTaskId && !t.done)
+      : undefined;
+
+    if (firstMove) {
+      const moved: Task = {
+        ...preserveTimeByDate(firstMove),
+        scheduledDate: tomorrowISO,
+        rankedOn: tomorrowISO,
+      };
+      next = { ...next, tasks: [moved, ...next.tasks.filter(t => t.id !== firstMove.id)] };
+    }
+
+    const entry = next.dailyReviews![reviewDateISO]!;
+    const lockedEntry: DailyReviewEntry = {
+      ...entry,
+      lockedAt: new Date(now).toISOString(),
+    };
+    if (firstMove) {
+      lockedEntry.firstMoveTaskId = firstMove.id;
+      lockedEntry.firstMoveTitle = firstMove.title;
+    } else {
+      delete lockedEntry.firstMoveTaskId;
+      delete lockedEntry.firstMoveTitle;
+    }
+    return { ...next, dailyReviews: { ...next.dailyReviews, [reviewDateISO]: lockedEntry } };
+  },
+
+  /** Re-open a locked closeout for editing (keeps all content). */
+  unlockDailyReview(data: QuestData, dateISO: string): QuestData {
+    const entry = data.dailyReviews?.[dateISO];
+    if (!entry?.lockedAt) return data;
+    const { lockedAt: _removed, ...rest } = entry;
+    return { ...data, dailyReviews: { ...data.dailyReviews, [dateISO]: rest } };
   },
 
   deleteQuest(data: QuestData, id: string): QuestData {
@@ -935,6 +1252,8 @@ export const actions = {
       tasks: [],
       activeTimer: { taskId: null, startedAtTimestamp: null },
       weeklyFloorGoal: data.weeklyFloorGoal,
+      dailyFloorGoal: data.dailyFloorGoal ?? DEFAULT_DAILY_FLOOR_GOAL,
+      ...(data.settings ? { settings: data.settings } : {}),
     };
   },
 

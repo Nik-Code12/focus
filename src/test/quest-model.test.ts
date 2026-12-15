@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDaysISO,
+  checklistProgress,
   completedStepsForQuest,
+  computeDayScorecard,
   computeQuestEffortMetrics,
   computeWeeklyReview,
   DEFAULT_WEEKLY_FLOOR_GOAL,
@@ -19,9 +21,11 @@ import {
   getNextScheduledDates,
   getWeekDaysISO,
   hoursFor,
+  isDayWon,
   isRoutineScheduledOnDate,
   isValidTimeHHMM,
   liveElapsedSeconds,
+  MAX_NORTH_STARS,
   MAX_OPEN_TASKS_PER_DAY,
   openTasksCountForDate,
   parseDuration,
@@ -32,7 +36,14 @@ import {
   splitIntervalByLocalDate,
   upNext,
 } from '@/lib/quest-model';
-import { actions, loadData, parseAndNormalizeData, rolloverTasks, STORAGE_KEY } from '@/lib/store';
+import {
+  actions,
+  loadData,
+  parseAndNormalizeData,
+  promoteFirstMove,
+  rolloverTasks,
+  STORAGE_KEY,
+} from '@/lib/store';
 
 describe('Focus execution rules', () => {
   it('formats upward stopwatch as MM:SS and HH:MM:SS past 60 minutes', () => {
@@ -246,9 +257,9 @@ describe('Focus execution rules', () => {
     expect(parseDuration('x')).toBeNull();
 
     const todayISO = '2026-11-18';
-    const next = actions.deleteQuest(seedData(todayISO), 'launch');
-    expect(next.quests.some(q => q.id === 'launch')).toBe(false);
-    expect(next.tasks.some(t => t.questId === 'launch')).toBe(false);
+    const next = actions.deleteQuest(seedData(todayISO), 'north-1');
+    expect(next.quests.some(q => q.id === 'north-1')).toBe(false);
+    expect(next.tasks.some(t => t.questId === 'north-1')).toBe(false);
     expect(next.activeTimer.taskId).toBeNull();
   });
 
@@ -272,9 +283,9 @@ describe('Focus execution rules', () => {
 
   it('computes open-ended cumulative done counts and relative effort shares cleanly without NaN', () => {
     const quests = [
-      { id: 'q1', name: 'Quest Alpha', color: 'rose' as const, archived: false },
-      { id: 'q2', name: 'Quest Beta', color: 'violet' as const, archived: false },
-      { id: 'q3', name: 'Quest Gamma', color: 'teal' as const, archived: false },
+      { id: 'q1', name: 'North Star 1', color: 'rose' as const, archived: false },
+      { id: 'q2', name: 'North Star 2', color: 'violet' as const, archived: false },
+      { id: 'q3', name: 'North Star 3', color: 'teal' as const, archived: false },
     ];
 
     // All zeros: 0% width, no NaN
@@ -322,11 +333,11 @@ describe('Focus execution rules', () => {
     const legacyPayload = {
       version: 5,
       quests: [
-        { id: 'launch', name: 'Quest Alpha', color: 'rose', target: 10, targetSteps: 10, archived: false },
-        { id: 'write', name: 'Quest Beta', color: 'violet', target: 7, archived: false },
+        { id: 'north-1', name: 'North Star 1', color: 'rose', target: 10, targetSteps: 10, archived: false },
+        { id: 'north-2', name: 'North Star 2', color: 'violet', target: 7, archived: false },
       ],
       tasks: [
-        { id: 't1', title: 'Ship v1', questId: 'launch', elapsedSeconds: 1200, done: true, scheduledDate: '2026-11-19' },
+        { id: 't1', title: 'Ship v1', questId: 'north-1', elapsedSeconds: 1200, done: true, scheduledDate: '2026-11-19' },
       ],
       activeTimer: { taskId: null, startedAtTimestamp: null },
       weeklyFloorGoal: 20,
@@ -337,8 +348,8 @@ describe('Focus execution rules', () => {
     expect(normalized!.quests).toHaveLength(2);
     const firstQuest = normalized!.quests[0]!;
     expect(firstQuest).toEqual({
-      id: 'launch',
-      name: 'Quest Alpha',
+      id: 'north-1',
+      name: 'North Star 1',
       color: 'rose',
       archived: false,
     });
@@ -351,13 +362,13 @@ describe('Focus execution rules', () => {
   it('computes weekly review metrics, bounded week history, and reflection persistence cleanly', () => {
     const todayISO = '2026-11-28'; // Saturday in week 2026-11-23 .. 2026-11-29
     const quests = [
-      { id: 'run', name: 'Quest Gamma', color: 'teal' as const, archived: false },
-      { id: 'write', name: 'Quest Beta', color: 'violet' as const, archived: false },
+      { id: 'run', name: 'North Star 1', color: 'teal' as const, archived: false },
+      { id: 'write', name: 'North Star 2', color: 'violet' as const, archived: false },
     ];
     const tasks = [
       {
         id: 'w1-a',
-        title: 'Sample task 1',
+        title: 'Weekly problem set',
         questId: 'run',
         elapsedSeconds: 3600,
         completedOn: '2026-11-19',
@@ -366,7 +377,7 @@ describe('Focus execution rules', () => {
       },
       {
         id: 'w2-a',
-        title: 'Sample task 2',
+        title: 'Conceptual draft',
         questId: 'run',
         elapsedSeconds: 7200,
         completedOn: '2026-11-23',
@@ -375,7 +386,7 @@ describe('Focus execution rules', () => {
       },
       {
         id: 'w2-b',
-        title: 'Sample task 3',
+        title: 'Project outreach',
         questId: 'write',
         elapsedSeconds: 1800,
         completedOn: '2026-11-25',
@@ -420,7 +431,7 @@ describe('Focus execution rules', () => {
     expect(review.activeDaysCount).toBe(3); // Mon, Wed, Sat
     expect(review.dailyAverageSeconds).toBe(Math.round(14000 / 6));
     expect(review.peakDay?.dateISO).toBe('2026-11-23');
-    expect(review.questBreakdown[0]?.name).toBe('Quest Gamma');
+    expect(review.questBreakdown[0]?.name).toBe('North Star 1');
     expect(review.questBreakdown[0]?.sharePercent).toBeCloseTo((12200 / 14000) * 100);
     expect(review.fourWeekAverageSeconds).toBe(Math.round((14000 + 3600) / 4));
 
@@ -577,34 +588,33 @@ describe('Pairwise daily ranking engine', () => {
 
   it('parses inline #tag quest shortcuts case-insensitively and strips matched tags', () => {
     const quests = [
-      { id: 'gamma', name: 'Quest Gamma', color: 'teal' as const, archived: false },
-      { id: 'alpha', name: 'Quest Alpha', color: 'rose' as const, archived: false },
-      { id: 'beta', name: 'Quest Beta', color: 'violet' as const, archived: false },
-      { id: 'delta', name: 'Quest Delta', color: 'green' as const, archived: false },
-      { id: 'old', name: 'Archived Quest', color: 'glacier' as const, archived: true },
+      { id: 'alpha', name: 'Design Craft', color: 'teal' as const, archived: false },
+      { id: 'beta', name: 'Deep Writing', color: 'rose' as const, archived: false },
+      { id: 'gamma', name: 'Open Research', color: 'violet' as const, archived: false },
+      { id: 'old', name: 'Legacy Hobby', color: 'glacier' as const, archived: true },
     ];
 
-    expect(parseInlineQuestTag('Read notes #gam', quests)).toEqual({
+    expect(parseInlineQuestTag('Read paper #des', quests)).toEqual({
       quest: quests[0],
-      cleanTitle: 'Read notes',
+      cleanTitle: 'Read paper',
     });
-    expect(parseInlineQuestTag('#ALPHA Build TypeScript parser', quests)).toEqual({
+    expect(parseInlineQuestTag('#WRITING Draft intro section', quests)).toEqual({
       quest: quests[1],
-      cleanTitle: 'Build TypeScript parser',
+      cleanTitle: 'Draft intro section',
     });
-    expect(parseInlineQuestTag('Prep #beta follow-up today', quests)).toEqual({
+    expect(parseInlineQuestTag('Prep #research notes today', quests)).toEqual({
       quest: quests[2],
-      cleanTitle: 'Prep follow-up today',
+      cleanTitle: 'Prep notes today',
     });
-    expect(parseInlineQuestTag('Evening run #delta', quests)).toEqual({
-      quest: quests[3],
-      cleanTitle: 'Evening run',
+    expect(parseInlineQuestTag('Quick note #2', quests)).toEqual({
+      quest: quests[1],
+      cleanTitle: 'Quick note',
     });
 
     // Ignores archived quests and preserves unmatched tags / C# syntax
-    expect(parseInlineQuestTag('Practice #archived', quests)).toEqual({
+    expect(parseInlineQuestTag('Practice #legacy', quests)).toEqual({
       quest: null,
-      cleanTitle: 'Practice #archived',
+      cleanTitle: 'Practice #legacy',
     });
     expect(parseInlineQuestTag('Fix issue #42 in C# parser', quests)).toEqual({
       quest: null,
@@ -704,15 +714,15 @@ describe('Pairwise daily ranking engine', () => {
     // Adding recurring routines succeeds even while Today is 5/5 and never affects the cap
     d = actions.addRoutine(d, {
       id: 'r-anki',
-      title: 'Routine A',
-      questId: 'learn',
+      title: 'Daily Anki review',
+      questId: 'north-3',
       schedule: { type: 'weekdays' },
       estimatedMinutes: 30,
     });
     d = actions.addRoutine(d, {
       id: 'r-stretch',
-      title: 'Routine B',
-      questId: 'run',
+      title: 'Mobility routine',
+      questId: 'north-2',
       schedule: { type: 'days', days: [1, 3, 5] },
       estimatedMinutes: 15,
     });
@@ -731,7 +741,7 @@ describe('Pairwise daily ranking engine', () => {
     // 1-click checkoff on Wed logs rough 30m (1800s) and counts toward Focus Hours + Review + Quest effort
     d = actions.toggleRoutineDone(d, 'r-anki', wedISO);
     expect(hoursFor(d.tasks, [wedISO], d.activeTimer, 0, d.routines)).toBeCloseTo(0.5);
-    expect(secondsByQuest(d.tasks, [wedISO], d.quests, d.routines).byQuest.get('learn')).toBe(1800);
+    expect(secondsByQuest(d.tasks, [wedISO], d.quests, d.routines).byQuest.get('north-3')).toBe(1800);
 
     // Log adjusted rough time (45m) on Thu without altering Wed's 30m
     d = actions.setRoutineDayMinutes(d, 'r-anki', thuISO, 45);
@@ -746,7 +756,7 @@ describe('Pairwise daily ranking engine', () => {
     const review = computeWeeklyReview(d.tasks, d.quests, week[0]!, 20, thuISO, 4, d.routines);
     expect(review.totalSeconds).toBe(4500);
     const thuSummary = review.days.find(day => day.dateISO === thuISO)!;
-    expect(thuSummary.taskEntries.some(e => e.isRoutine && e.title === 'Routine A' && e.secondsOnDay === 2700)).toBe(true);
+    expect(thuSummary.taskEntries.some(e => e.isRoutine && e.title === 'Daily Anki review' && e.secondsOnDay === 2700)).toBe(true);
 
     // Unchecking Thu reverts only Thu while preserving Wed
     d = actions.toggleRoutineDone(d, 'r-anki', thuISO);
@@ -766,7 +776,7 @@ describe('Pairwise daily ranking engine', () => {
 
     d = actions.addRoutine(d, {
       id: 'r-morning',
-      title: 'Routine C',
+      title: 'Morning pages',
       questId: 'write',
       schedule: { type: 'daily' },
       scheduledTime: '07:15',
@@ -795,7 +805,7 @@ describe('Pairwise daily ranking engine', () => {
     let d = seedData(mon);
     d = actions.addRoutine(d, {
       id: 'r-e2d',
-      title: 'Routine D',
+      title: 'Strength training',
       questId: 'run',
       schedule: { type: 'interval', every: 2, unit: 'days', startDate: mon },
       scheduledTime: '18:00',
@@ -803,14 +813,14 @@ describe('Pairwise daily ranking engine', () => {
     });
     d = actions.addRoutine(d, {
       id: 'r-e3d',
-      title: 'Routine E',
+      title: 'Deep review',
       questId: 'learn',
       schedule: { type: 'interval', every: 3, unit: 'days', startDate: mon },
       estimatedMinutes: 30,
     });
     d = actions.addRoutine(d, {
       id: 'r-monthly',
-      title: 'Routine F',
+      title: 'Monthly finance check',
       questId: 'launch',
       schedule: { type: 'interval', every: 1, unit: 'months', startDate: '2026-01-31' },
       estimatedMinutes: 60,
@@ -839,7 +849,7 @@ describe('Pairwise daily ranking engine', () => {
     expect(isRoutineScheduledOnDate(monthly, '2026-02-28')).toBe(true);
     expect(isRoutineScheduledOnDate(monthly, '2026-03-31')).toBe(true);
 
-    // Doing Routine D early on Tuesday (an off-day) credits Tuesday WITHOUT shifting the Mon/Wed/Fri anchor!
+    // Doing Strength training early on Tuesday (an off-day) credits Tuesday WITHOUT shifting the Mon/Wed/Fri anchor!
     d = actions.toggleRoutineDone(d, 'r-e2d', tue);
     expect(hoursFor(d.tasks, [tue], d.activeTimer, 0, d.routines)).toBeCloseTo(0.75);
     expect(hoursFor(d.tasks, [wed], d.activeTimer, 0, d.routines)).toBe(0);
@@ -862,5 +872,106 @@ describe('Pairwise daily ranking engine', () => {
       unit: 'days',
       startDate: mon,
     });
+  });
+
+  it('enforces the 3 North Star cap, supports #1/#2/#3 tags, checklists, scorecards, and First Move locking', () => {
+    const today = '2026-12-15';
+    const tomorrow = '2026-12-16';
+    let d = seedData(today);
+
+    // Default seed ships 3 placeholder North Stars
+    expect(d.quests).toHaveLength(MAX_NORTH_STARS);
+    expect(d.quests.map(q => q.name)).toEqual(['North Star 1', 'North Star 2', 'North Star 3']);
+
+    // Adding a 4th active North Star is blocked until one is archived
+    const blocked = actions.addQuest(d, { id: 'extra', name: 'Fourth', color: 'rose' });
+    expect(blocked.quests).toHaveLength(3);
+
+    d = actions.updateQuest(d, 'north-3', { archived: true });
+    d = actions.addQuest(d, { id: 'custom-3', name: 'Custom Star', color: 'rose', why: 'Why it matters' });
+    expect(d.quests.filter(q => !q.archived)).toHaveLength(3);
+    // Restoring archived while 3 active is blocked
+    expect(actions.updateQuest(d, 'north-3', { archived: false }).quests.filter(q => !q.archived)).toHaveLength(3);
+
+    // #1 / #2 / #3 shortcuts pick active North Stars by slot
+    const active = d.quests.filter(q => !q.archived);
+    expect(parseInlineQuestTag('Read paper #2', active)).toEqual({
+      quest: active[1],
+      cleanTitle: 'Read paper',
+    });
+
+    // Mini checklist CRUD + progress
+    d = actions.addChecklistItem(d, 'impression', { id: 's1', title: 'Step A' });
+    d = actions.addChecklistItem(d, 'impression', { id: 's2', title: 'Step B' });
+    d = actions.toggleChecklistItem(d, 'impression', 's1');
+    const imp = d.tasks.find(t => t.id === 'impression')!;
+    expect(checklistProgress(imp)).toEqual({ done: 1, total: 2 });
+    d = actions.removeChecklistItem(d, 'impression', 's2');
+    expect(checklistProgress(d.tasks.find(t => t.id === 'impression')!)).toEqual({ done: 1, total: 1 });
+
+    // Objective day scorecard + Day Won
+    d.tasks = [
+      {
+        id: 'a',
+        title: 'Task A',
+        questId: 'north-1',
+        elapsedSeconds: 5400,
+        timeByDate: { [today]: 5400 },
+        done: true,
+        completedOn: today,
+        scheduledDate: today,
+      },
+      {
+        id: 'b',
+        title: 'Task B',
+        questId: 'north-2',
+        elapsedSeconds: 5400,
+        timeByDate: { [today]: 5400 },
+        done: true,
+        completedOn: today,
+        scheduledDate: today,
+      },
+      {
+        id: 'tmrw-1',
+        title: 'Tomorrow main',
+        questId: 'north-1',
+        elapsedSeconds: 0,
+        done: false,
+        scheduledDate: tomorrow,
+      },
+      {
+        id: 'tmrw-2',
+        title: 'Tomorrow hero',
+        questId: 'north-2',
+        elapsedSeconds: 0,
+        done: false,
+        scheduledDate: tomorrow,
+      },
+    ];
+    expect(isDayWon(d.tasks, today)).toBe(true);
+    const card = computeDayScorecard(d.tasks, [], today, 3);
+    expect(card.score).toBe(100);
+    expect(card.completedCount).toBe(2);
+    expect(card.plannedCount).toBe(2);
+
+    // Daily closeout + Lock in tomorrow promotes #1 First Move next morning
+    const at = new Date(2026, 11, 15, 20, 30, 0).getTime();
+    d = actions.saveDailyReview(
+      d,
+      today,
+      { rating: 9, plus: ['Deep morning block'], minus: ['Late lunch'], note: 'Strong flow' },
+      at,
+    );
+    d = actions.lockTomorrow(d, today, 'tmrw-2', at);
+    expect(d.dailyReviews?.[today]?.rating).toBe(9);
+    expect(d.dailyReviews?.[today]?.firstMoveTaskId).toBe('tmrw-2');
+    expect(d.dailyReviews?.[today]?.snapshot?.score).toBe(100);
+
+    // Round-trip normalization preserves checklist, daily reviews, settings, and promotes First Move on tomorrow
+    d.activeTimer = { taskId: 'tmrw-1', startedAtTimestamp: null };
+    const nextMorning = parseAndNormalizeData(d, tomorrow)!;
+    expect(nextMorning.dailyReviews?.[today]?.plus).toEqual(['Deep morning block']);
+    expect(nextMorning.activeTimer.taskId).toBe('tmrw-2');
+    expect(promoteFirstMove(nextMorning, tomorrow).activeTimer.taskId).toBe('tmrw-2');
   });
 });
