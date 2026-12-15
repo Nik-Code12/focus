@@ -138,7 +138,14 @@ export function TaskChecklist({
               if (e.key === 'Enter') {
                 e.preventDefault();
                 submit();
-              } else if (e.key === 'Backspace' && draft === '' && items.length > 0) {
+              } else if (
+                e.key === 'Backspace' &&
+                !e.repeat &&
+                draft === '' &&
+                items.length > 0
+              ) {
+                // Only a fresh press removes the last step: holding Backspace to clear the
+                // draft must not keep deleting steps once the field is empty.
                 const last = items[items.length - 1];
                 if (last) removeChecklistItem(task.id, last.id);
               }

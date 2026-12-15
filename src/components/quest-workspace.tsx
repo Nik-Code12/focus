@@ -1503,17 +1503,24 @@ const SPRINT_PRESETS: Array<{ label: string; minutes: number | null }> = [
 ];
 
 export function FocusPod({ full = false }: { full?: boolean }) {
-  const { tasks, activeId, running, toggleTimer, startTimer, complete, elapsedOf, questOf } =
-    useQuest();
+  const {
+    tasks,
+    activeId,
+    running,
+    toggleTimer,
+    startTimer,
+    complete,
+    elapsedOf,
+    questOf,
+    sprint,
+    setSprint,
+  } = useQuest();
   const navigate = useNavigate();
   const active = tasks.find(t => t.id === activeId && !t.done);
-  const [sprintMinutes, setSprintMinutes] = useState<number | null>(null);
-  const [sprintBaseSeconds, setSprintBaseSeconds] = useState<number>(0);
-
-  useEffect(() => {
-    setSprintMinutes(null);
-    setSprintBaseSeconds(0);
-  }, [active?.id]);
+  // The sprint lives in the app state, so leaving the page doesn't reset it; it still
+  // resets when a different task enters the pod.
+  const sprintMinutes = sprint?.minutes ?? null;
+  const sprintBaseSeconds = sprint?.baseSeconds ?? 0;
 
   const elapsed = active ? elapsedOf(active) : 0;
   const sprintTargetSeconds = sprintMinutes ? sprintMinutes * 60 : 0;
@@ -1547,8 +1554,8 @@ export function FocusPod({ full = false }: { full?: boolean }) {
                   aria-pressed={selected}
                   className={`sprint-pill ${selected ? 'selected' : ''}`}
                   onClick={() => {
-                    setSprintMinutes(p.minutes);
-                    setSprintBaseSeconds(elapsed);
+                    if (!active || p.minutes === null) setSprint(null);
+                    else setSprint({ taskId: active.id, minutes: p.minutes, baseSeconds: elapsed });
                   }}
                 >
                   {p.label}

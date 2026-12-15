@@ -10,6 +10,7 @@ import {
   getWeekDaysISO,
   hoursFor,
   isDayWon,
+  tasksWithLiveTimer,
   liveElapsedSeconds,
   MAX_NORTH_STARS,
   openTasksCountForDate,
@@ -39,6 +40,9 @@ import {
  * pending: reading the disk copy · ready: disk is the source of truth and receives writes ·
  * unavailable: no disk API (web/tests), localStorage only · error: disk read failed, writes blocked.
  */
+/** A sprint target set in the Focus Pod: `minutes` measured from the task's elapsed `baseSeconds`. */
+export type SprintTarget = { taskId: string; minutes: number; baseSeconds: number };
+
 export type DiskStatus = 'pending' | 'ready' | 'unavailable' | 'error';
 type DataOp = (d: QuestData) => QuestData;
 import {
@@ -60,6 +64,8 @@ function useQuestState() {
   const [lastSelectedQuestId, setLastSelectedQuestId] = useState('');
   const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
   const [dayWonBannerDismissedFor, setDayWonBannerDismissedFor] = useState<string | null>(null);
+  // Kept here rather than in the Focus Pod so it survives switching pages.
+  const [sprintTarget, setSprintTarget] = useState<SprintTarget | null>(null);
   const [diskStatus, setDiskStatus] = useState<DiskStatus>('pending');
   const [diskError, setDiskError] = useState<string | null>(null);
   const [diskWriteFailed, setDiskWriteFailed] = useState(false);
@@ -234,9 +240,20 @@ function useQuestState() {
   const dailyFloorGoal = data.dailyFloorGoal ?? DEFAULT_DAILY_FLOOR_GOAL;
   const dailyReviews = data.dailyReviews ?? {};
 
+  // Tasks including the running session, so the Day Ring and hour totals move while the
+  // timer runs instead of jumping on pause. Refreshed every 15 seconds, not on every tick.
+  const liveClock = data.activeTimer.startedAtTimestamp === null ? 0 : Math.floor(now / 15_000) * 15_000;
+  const liveTasks = useMemo(
+    () =>
+      liveClock === 0
+        ? data.tasks
+        : tasksWithLiveTimer(data.tasks, data.activeTimer, liveClock, dayStartHour),
+    [data.tasks, data.activeTimer, liveClock, dayStartHour],
+  );
+
   const todayScorecard = useMemo(
-    () => computeDayScorecard(data.tasks, routines, todayISO, dailyFloorGoal),
-    [data.tasks, routines, todayISO, dailyFloorGoal],
+    () => computeDayScorecard(liveTasks, routines, todayISO, dailyFloorGoal),
+    [liveTasks, routines, todayISO, dailyFloorGoal],
   );
   const dayWon = useMemo(() => isDayWon(data.tasks, todayISO), [data.tasks, todayISO]);
 
@@ -409,14 +426,17 @@ function useQuestState() {
     weeklyReviews: data.weeklyReviews ?? {},
     dailyReviews,
     settings,
-    todayHours: hoursFor(data.tasks, [todayISO], data.activeTimer, now, routines),
-    weekHours: hoursFor(data.tasks, weekDays, data.activeTimer, now, routines),
+    todayHours: hoursFor(liveTasks, [todayISO], undefined, undefined, routines),
+    weekHours: hoursFor(liveTasks, weekDays, undefined, undefined, routines),
     todayScorecard,
     dayWon,
     dayWonBannerDismissed: dayWonBannerDismissedFor === todayISO,
     dismissDayWonBanner: () => setDayWonBannerDismissedFor(todayISO),
     rewardEvent,
     dismissReward: () => setRewardEvent(null),
+    /** The sprint target for the task in the Focus Pod (null when Open or set for another task). */
+    sprint: sprintTarget && sprintTarget.taskId === data.activeTimer.taskId ? sprintTarget : null,
+    setSprint: setSprintTarget,
     rankDialogOpen,
     setRankDialogOpen,
     lastSelectedQuestId,

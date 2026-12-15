@@ -847,6 +847,33 @@ export function taskSecondsOnDates(task: Task, dateSet: ReadonlySet<string>): nu
  * Counts all committed focus time across tasks (saved on pause, task switch, defer, or completion)
  * and fixed/recurring routines attributed to the exact local calendar dates on which they were logged.
  */
+/**
+ * `tasks` with the running timer's not-yet-committed session added to the active task's
+ * per-day time, split at day boundaries exactly as committing the timer would. Use it for
+ * live readouts (Day Ring, today/week hours); returns `tasks` itself when nothing runs.
+ */
+export function tasksWithLiveTimer(
+  tasks: Task[],
+  timer: ActiveTimer,
+  now: number,
+  dayStartHour: number = 0,
+): Task[] {
+  const { taskId, startedAtTimestamp } = timer;
+  if (!taskId || startedAtTimestamp === null) return tasks;
+  const delta = splitIntervalByLocalDate(startedAtTimestamp, now, dayStartHour);
+  const deltaSeconds = sumTimeByDate(delta);
+  if (deltaSeconds <= 0) return tasks;
+  return tasks.map(task => {
+    if (task.id !== taskId || task.done) return task;
+    const timeByDate = mergeTimeByDate(getTaskTimeByDate(task), delta);
+    return { ...task, timeByDate, elapsedSeconds: task.elapsedSeconds + deltaSeconds };
+  });
+}
+
+/**
+ * Committed focus hours on `dates`. The timer arguments are not used: pass
+ * `tasksWithLiveTimer(...)` as `tasks` to include a running session.
+ */
 export function hoursFor(
   tasks: Task[],
   dates: string[],
