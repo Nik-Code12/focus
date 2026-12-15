@@ -59,7 +59,9 @@ function useQuestState() {
     focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour),
   );
   const [data, setData] = useState<QuestData>(() => seedData(todayISO));
-  const [now, setNow] = useState(() => Date.now());
+  // Coarse clock (15-second steps) for the live score and hour totals. The per-second clock
+  // for stopwatches lives in <LiveClock>, so its ticks don't redraw the whole app.
+  const [now, setNow] = useState(() => coarseClock(Date.now()));
   const [rankDialogOpen, setRankDialogOpen] = useState(false);
   const [lastSelectedQuestId, setLastSelectedQuestId] = useState('');
   const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
@@ -141,7 +143,7 @@ function useQuestState() {
     setTodayISO(clientToday);
     setData(localLoaded);
     saveLocalData(localLoaded);
-    setNow(Date.now());
+    setNow(coarseClock(Date.now()));
 
     setDiskWriteListener(ok => setDiskWriteFailed(!ok));
     let cancelled = false;
@@ -195,33 +197,20 @@ function useQuestState() {
     checkDay(Date.now());
   }, [dayStartHour, checkDay]);
 
-  useEffect(() => {
-    const syncClock = () => {
-      const currentNow = Date.now();
-      setNow(currentNow);
+  /** Called by <LiveClock> on every tick: advance the coarse clock and check for a new day. */
+  const onClockTick = useCallback(
+    (currentNow: number) => {
+      setNow(coarseClock(currentNow)); // same 15-second step -> no re-render
       checkDay(currentNow);
-    };
-
-    const intervalMs = running ? 250 : 30_000;
-    const timer = window.setInterval(syncClock, intervalMs);
-    const onVisibility = () => {
-      if (!document.hidden) syncClock();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('focus', syncClock);
-
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', syncClock);
-    };
-  }, [running, checkDay]);
+    },
+    [checkDay],
+  );
 
   const apply = useCallback((fn: (d: QuestData, at: number) => QuestData) => {
     const at = Date.now();
     const op: DataOp = d => fn(d, at);
     pendingOpsRef.current?.push(op);
-    setNow(at);
+    setNow(coarseClock(at));
     setData(d => {
       const next = op(d);
       if (next !== d) saveData(next);
@@ -242,7 +231,7 @@ function useQuestState() {
 
   // Tasks including the running session, so the Day Ring and hour totals move while the
   // timer runs instead of jumping on pause. Refreshed every 15 seconds, not on every tick.
-  const liveClock = data.activeTimer.startedAtTimestamp === null ? 0 : Math.floor(now / 15_000) * 15_000;
+  const liveClock = data.activeTimer.startedAtTimestamp === null ? 0 : now;
   const liveTasks = useMemo(
     () =>
       liveClock === 0
@@ -322,7 +311,7 @@ function useQuestState() {
   const complete = (id: string, origin?: { x?: number; y?: number }) => {
     const at = Date.now();
     record(d => actions.complete(d, id, at));
-    setNow(at);
+    setNow(coarseClock(at));
     setData(d => {
       const target = d.tasks.find(t => t.id === id);
       const wasDone = target?.done ?? false;
@@ -375,7 +364,7 @@ function useQuestState() {
   const toggleChecklistItem = (taskId: string, itemId: string, origin?: { x?: number; y?: number }) => {
     const at = Date.now();
     record(d => actions.toggleChecklistItem(d, taskId, itemId));
-    setNow(at);
+    setNow(coarseClock(at));
     setData(d => {
       const task = d.tasks.find(t => t.id === taskId);
       const item = task?.checklist?.find(i => i.id === itemId);
@@ -404,7 +393,7 @@ function useQuestState() {
   const lockTomorrow = (reviewDateISO: string, firstMoveTaskId: string | null) => {
     const at = Date.now();
     record(d => actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at));
-    setNow(at);
+    setNow(coarseClock(at));
     setData(d => {
       const next = actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at);
       if (next !== d) {
@@ -465,7 +454,10 @@ function useQuestState() {
     setRankDialogOpen,
     lastSelectedQuestId,
     setLastSelectedQuestId,
-    elapsedOf: (task: Task) => liveElapsedSeconds(task, data.activeTimer, now),
+    /** Elapsed seconds at render time. To show a ticking time, use useLiveElapsed instead. */
+    elapsedOf: (task: Task) => liveElapsedSeconds(task, data.activeTimer, Date.now()),
+    elapsedAt: (task: Task, at: number) => liveElapsedSeconds(task, data.activeTimer, at),
+    onClockTick,
     questOf,
     openCountForDate: (dateISO: string | null, excludeTaskId?: string) =>
       openTasksCountForDate(data.tasks, dateISO, excludeTaskId),
@@ -587,12 +579,72 @@ function useQuestState() {
   };
 }
 
+/** Round a timestamp down to the coarse clock's 15-second step. */
+function coarseClock(ms: number): number {
+  return Math.floor(ms / 15_000) * 15_000;
+}
+
 type QuestState = ReturnType<typeof useQuestState>;
 const QuestContext = createContext<QuestState | null>(null);
+const ClockContext = createContext<number>(0);
+
+/**
+ * The fast clock: ticks every 250 ms while a timer runs (every 30 s otherwise), and on
+ * window focus / wake. Only components that call useClockNow() redraw on a tick; the rest
+ * of the app is passed through as `children`, which React leaves alone.
+ */
+function LiveClock({
+  running,
+  onTick,
+  children,
+}: {
+  running: boolean;
+  onTick: (now: number) => void;
+  children: ReactNode;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const sync = () => {
+      const current = Date.now();
+      setNow(current);
+      onTick(current);
+    };
+    const timer = window.setInterval(sync, running ? 250 : 30_000);
+    const onVisibility = () => {
+      if (!document.hidden) sync();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', sync);
+    };
+  }, [running, onTick]);
+  return <ClockContext.Provider value={now}>{children}</ClockContext.Provider>;
+}
 
 export function QuestProvider({ children }: { children: ReactNode }) {
   const state = useQuestState();
-  return <QuestContext.Provider value={state}>{children}</QuestContext.Provider>;
+  return (
+    <QuestContext.Provider value={state}>
+      <LiveClock running={state.running} onTick={state.onClockTick}>
+        {children}
+      </LiveClock>
+    </QuestContext.Provider>
+  );
+}
+
+/** The current time, updated 4x a second while a timer runs. Subscribing redraws on each tick. */
+export function useClockNow(): number {
+  return useContext(ClockContext);
+}
+
+/** A task's elapsed seconds that keeps ticking while its timer runs. */
+export function useLiveElapsed(task: Task | undefined): number {
+  const now = useClockNow();
+  const { elapsedAt } = useQuest();
+  return task ? elapsedAt(task, Math.max(now, Date.now())) : 0;
 }
 
 export function useQuest() {

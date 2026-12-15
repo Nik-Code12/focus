@@ -38,7 +38,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { useQuest } from '@/components/quest-state';
+import { useLiveElapsed, useQuest } from '@/components/quest-state';
 import { QuickRankDialog } from '@/components/QuickRankDialog';
 import { RoutineDialog, RoutinesSection } from '@/components/RoutinesSection';
 import { ChecklistPill, TaskChecklist } from '@/components/TaskChecklist';
@@ -1468,7 +1468,8 @@ export function TaskCard({
           />
         )}
         <div className="inline-timer">
-          {showTimePill && <span>{formatTime(elapsed)}</span>}
+          {showTimePill &&
+            (active && running ? <LiveElapsedText task={task} /> : <span>{formatTime(elapsed)}</span>)}
           {!task.done && (
             <Button
               variant="ghost"
@@ -1495,6 +1496,11 @@ export function TaskCard({
   );
 }
 
+/** A running task's time, the only part of a task card that redraws on each clock tick. */
+function LiveElapsedText({ task }: { task: Task }) {
+  return <span>{formatTime(useLiveElapsed(task))}</span>;
+}
+
 const SPRINT_PRESETS: Array<{ label: string; minutes: number | null }> = [
   { label: 'Open', minutes: null },
   { label: '25m', minutes: 25 },
@@ -1510,19 +1516,20 @@ export function FocusPod({ full = false }: { full?: boolean }) {
     toggleTimer,
     startTimer,
     complete,
-    elapsedOf,
     questOf,
     sprint,
     setSprint,
   } = useQuest();
   const navigate = useNavigate();
   const active = tasks.find(t => t.id === activeId && !t.done);
+  // The pod is one of the few places that redraws on every clock tick.
+  const liveElapsed = useLiveElapsed(active);
   // The sprint lives in the app state, so leaving the page doesn't reset it; it still
   // resets when a different task enters the pod.
   const sprintMinutes = sprint?.minutes ?? null;
   const sprintBaseSeconds = sprint?.baseSeconds ?? 0;
 
-  const elapsed = active ? elapsedOf(active) : 0;
+  const elapsed = liveElapsed;
   const sprintTargetSeconds = sprintMinutes ? sprintMinutes * 60 : 0;
   const sprintProgressSeconds = sprintMinutes ? Math.max(0, elapsed - sprintBaseSeconds) : 0;
   const sprintPct =
