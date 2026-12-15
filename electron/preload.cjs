@@ -3,9 +3,14 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("focusDesktop", {
   isElectron: true,
   platform: process.platform,
+  // `cb` adds the capture and returns where it went; that is sent back as the delivery ack.
   onQuickCapture: (cb) => {
-    const handler = (_event, payload) => cb(payload);
+    const handler = (_event, payload) => {
+      const result = cb(payload);
+      if (result && typeof result.id === "string") ipcRenderer.send("quick-capture:ack", result);
+    };
     ipcRenderer.on("quick-capture:add", handler);
+    ipcRenderer.send("quick-capture:ready");
     return () => ipcRenderer.removeListener("quick-capture:add", handler);
   },
   syncQuickCaptureMeta: (meta) => {

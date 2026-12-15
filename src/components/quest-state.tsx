@@ -276,22 +276,46 @@ function useQuestState() {
     const desktop = getFocusDesktop();
     if (!desktop?.onQuickCapture) return;
     return desktop.onQuickCapture(payload => {
-      if (!payload?.title?.trim()) return;
-      apply(d => {
+      const title = payload?.title?.trim();
+      if (!title) return undefined;
+      // The capture id becomes the task id, so a capture delivered twice is added once.
+      const id = payload.id || crypto.randomUUID();
+      const placeFor = (d: QuestData) => {
         const currentToday = todayRef.current;
-        const canToday = canScheduleOpenTaskOnDate(d.tasks, currentToday);
-        const scheduledDate = payload.target === 'today' && canToday ? currentToday : null;
-        const fallbackQuestId = d.quests.find(q => !q.archived)?.id ?? '';
-        const questId = d.quests.some(q => q.id === payload.questId && !q.archived)
-          ? payload.questId
-          : fallbackQuestId;
-        return actions.addTask(
-          d,
-          { id: crypto.randomUUID(), title: payload.title, scheduledDate, questId },
-          'bottom',
-          currentToday,
-        );
-      });
+        const scheduledDate =
+          payload.target === 'today' && canScheduleOpenTaskOnDate(d.tasks, currentToday)
+            ? currentToday
+            : null;
+        const quest =
+          d.quests.find(q => q.id === payload.questId && !q.archived) ??
+          d.quests.find(q => !q.archived);
+        return { scheduledDate, quest };
+      };
+
+      const existing = dataRef.current.tasks.find(t => t.id === id);
+      if (!existing) {
+        apply(d => {
+          if (d.tasks.some(t => t.id === id)) return d;
+          const { scheduledDate, quest } = placeFor(d);
+          return actions.addTask(
+            d,
+            { id, title, scheduledDate, questId: quest?.id ?? '' },
+            'bottom',
+            todayRef.current,
+          );
+        });
+      }
+      const placed = existing
+        ? {
+            scheduledDate: existing.scheduledDate,
+            quest: dataRef.current.quests.find(q => q.id === existing.questId),
+          }
+        : placeFor(dataRef.current);
+      return {
+        id,
+        target: placed.scheduledDate === todayRef.current ? 'today' : 'backlog',
+        questName: placed.quest?.name ?? '',
+      };
     });
   }, [apply]);
 

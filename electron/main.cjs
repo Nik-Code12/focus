@@ -13,6 +13,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { createDataApi, localDateISO } = require("./data-api.cjs");
+const { createCaptureQueue } = require("./capture-queue.cjs");
 
 const projectRoot = path.resolve(__dirname, "..");
 const distDir = path.join(projectRoot, "dist");
@@ -24,6 +25,7 @@ const dataDir = process.env.FOCUS_DATA_DIR
   : path.join(projectRoot, "data");
 const dataFile = path.join(dataDir, "focus-data.json");
 const desktopSettingsFile = path.join(dataDir, "desktop-settings.json");
+const pendingCapturesFile = path.join(dataDir, "quick-capture-pending.json");
 // A fixed port keeps the page origin (and with it localStorage) the same on every launch.
 // FOCUS_PORT overrides it; if the port is taken, a random free port is used instead.
 const PREFERRED_PORT = Number(process.env.FOCUS_PORT) || 47615;
@@ -204,6 +206,26 @@ let isQuitting = false;
 let desktopSettings = loadDesktopSettings();
 let quickCaptureMeta = readFallbackQuickCaptureMeta();
 
+// Quick captures wait in a pending file until the main window confirms it added them.
+const captureQueue = createCaptureQueue({
+  file: pendingCapturesFile,
+  deliver: (capture) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("quick-capture:add", capture);
+    }
+  },
+  report: (result) => {
+    if (captureWindow && !captureWindow.isDestroyed()) {
+      captureWindow.webContents.send("quick-capture:result", result);
+    }
+  },
+});
+
+const fromMainWindow = (event) =>
+  Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+const fromCaptureWindow = (event) =>
+  Boolean(captureWindow && !captureWindow.isDestroyed() && event.sender === captureWindow.webContents);
+
 function showMainWindow() {
   if (!mainWindow) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -338,13 +360,17 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  ipcMain.on("quick-capture:submit", (_event, payload) => {
-    if (mainWindow && !mainWindow.isDestroyed() && payload?.title) {
-      mainWindow.webContents.send("quick-capture:add", payload);
-    }
-    if (captureWindow && !captureWindow.isDestroyed()) {
-      captureWindow.hide();
-    }
+  // The capture window stays open to show where the item went, then closes itself.
+  ipcMain.on("quick-capture:submit", (event, payload) => {
+    if (fromCaptureWindow(event)) captureQueue.submit(payload);
+  });
+
+  ipcMain.on("quick-capture:ack", (event, result) => {
+    if (fromMainWindow(event)) captureQueue.ack(result);
+  });
+
+  ipcMain.on("quick-capture:ready", (event) => {
+    if (fromMainWindow(event)) captureQueue.setReady(true);
   });
 
   ipcMain.handle("desktop-settings:get", () => desktopSettings);
@@ -386,6 +412,10 @@ if (!gotSingleInstanceLock) {
     });
 
     mainWindow.setMenuBarVisibility(false);
+
+    // A (re)loading page isn't listening for captures until it reports ready again.
+    mainWindow.webContents.on("did-start-loading", () => captureQueue.setReady(false));
+    mainWindow.webContents.on("render-process-gone", () => captureQueue.setReady(false));
 
     mainWindow.once("ready-to-show", () => {
       if (!startHidden) {
@@ -433,6 +463,7 @@ if (!gotSingleInstanceLock) {
 
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
+    captureQueue.dispose();
     if (embeddedServer) {
       embeddedServer.close();
     }

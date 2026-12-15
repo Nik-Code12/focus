@@ -165,6 +165,19 @@
         color: var(--muted);
         background: rgba(241, 245, 251, 0.45);
       }
+      .status-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 16px 7px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--muted);
+        background: rgba(241, 245, 251, 0.45);
+      }
+      .status-bar.is-added { color: #2f7d52; background: rgba(78, 173, 118, 0.12); }
+      .status-bar.is-queued { color: #8a6418; background: rgba(230, 180, 80, 0.14); }
+      [hidden] { display: none !important; }
       kbd {
         padding: 1px 4px;
         border-radius: 4px;
@@ -196,10 +209,11 @@
           <button type="submit" class="save-btn" id="save-btn" disabled>Save</button>
         </div>
       </div>
-      <div class="hint-bar">
-        <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> (or <kbd>Alt+1..3</kbd>) North Star</span>
+      <div class="hint-bar" id="hint-bar">
+        <span><kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>3</kbd> North Star</span>
         <span><kbd>Tab</kbd> Backlog / Today · <kbd>Enter</kbd> Save · <kbd>Esc</kbd> Close</span>
       </div>
+      <div class="status-bar" id="status-bar" role="status" aria-live="polite" hidden></div>
     </form>
     <script>
       const COLOR_MAP = {
@@ -215,11 +229,44 @@
       const starsRow = document.getElementById('stars-row');
       const targetBtn = document.getElementById('target-btn');
       const saveBtn = document.getElementById('save-btn');
+      const hintBar = document.getElementById('hint-bar');
+      const statusBar = document.getElementById('status-bar');
 
       let northStars = [];
       let selectedId = '';
       let target = 'backlog';
       let todayFull = false;
+      let pendingId = '';
+      let closeTimer = null;
+
+      function newCaptureId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          return window.crypto.randomUUID();
+        }
+        return Date.now().toString(16) + '-' + Math.random().toString(16).slice(2, 14);
+      }
+
+      function cancelAutoClose() {
+        if (closeTimer !== null) clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+
+      // Show a line in place of the key hints; '' restores the hints.
+      function showStatus(text, kind) {
+        statusBar.textContent = text;
+        statusBar.className = 'status-bar' + (kind ? ' is-' + kind : '');
+        statusBar.hidden = !text;
+        hintBar.hidden = Boolean(text);
+      }
+
+      // Close after a short look at the confirmation, unless the user started a new capture.
+      function closeSoon(ms) {
+        cancelAutoClose();
+        closeTimer = setTimeout(() => {
+          closeTimer = null;
+          if (!input.value.trim()) window.quickCapture.close();
+        }, ms);
+      }
 
       function render() {
         starsRow.innerHTML = '';
@@ -259,6 +306,10 @@
 
       input.addEventListener('input', () => {
         saveBtn.disabled = !input.value.trim();
+        if (input.value) {
+          cancelAutoClose();
+          if (statusBar.textContent !== 'Saving…') showStatus('', '');
+        }
       });
 
       targetBtn.addEventListener('click', () => {
@@ -282,8 +333,9 @@
           }
           return;
         }
+        // Alt+1..3 picks a North Star; plain digits are always text (e.g. "3 slides for Monday").
         const digit = e.key === '1' || e.key === '2' || e.key === '3' ? Number(e.key) : 0;
-        if (digit && (e.altKey || input.value === '')) {
+        if (digit && e.altKey) {
           const picked = northStars[digit - 1];
           if (picked) {
             e.preventDefault();
@@ -297,13 +349,30 @@
         e.preventDefault();
         const title = input.value.trim();
         if (!title) return;
+        pendingId = newCaptureId();
         window.quickCapture.submit({
+          id: pendingId,
           title,
           questId: selectedId,
           target: todayFull ? 'backlog' : target,
         });
         input.value = '';
         saveBtn.disabled = true;
+        showStatus('Saving…', '');
+      });
+
+      window.quickCapture.onResult((result) => {
+        if (!result || result.id !== pendingId) return;
+        if (result.status === 'added') {
+          pendingId = '';
+          const where = result.target === 'today' ? 'Today' : 'Backlog';
+          showStatus('✓ Added to ' + where + (result.questName ? ' · ' + result.questName : ''), 'added');
+          closeSoon(900);
+        } else {
+          // Keep pendingId: if it lands while the window is still open, this turns into "Added".
+          showStatus('Saved. It will be added as soon as Focus has finished loading.', 'queued');
+          closeSoon(2200);
+        }
       });
 
       window.quickCapture.onInit((meta) => {
@@ -314,6 +383,9 @@
         }
         target = 'backlog';
         input.value = '';
+        pendingId = '';
+        cancelAutoClose();
+        showStatus('', '');
         render();
         setTimeout(() => input.focus(), 20);
       });

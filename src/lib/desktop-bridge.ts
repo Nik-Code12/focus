@@ -7,9 +7,18 @@ export type QuickCaptureNorthStar = {
 };
 
 export type QuickCapturePayload = {
+  /** Unique per capture; also used as the new task's id so a re-delivery is never added twice. */
+  id?: string;
   title: string;
   questId: string;
   target: 'backlog' | 'today';
+};
+
+/** Where a quick capture ended up; sent back to the capture window as confirmation. */
+export type QuickCaptureResult = {
+  id: string;
+  target: 'backlog' | 'today';
+  questName: string;
 };
 
 export type DesktopSettings = {
@@ -21,7 +30,9 @@ export type DesktopSettings = {
 export type FocusDesktopAPI = {
   isElectron: boolean;
   platform: string;
-  onQuickCapture?: (cb: (payload: QuickCapturePayload) => void) => () => void;
+  onQuickCapture?: (
+    cb: (payload: QuickCapturePayload) => QuickCaptureResult | undefined,
+  ) => () => void;
   syncQuickCaptureMeta?: (meta: { northStars: QuickCaptureNorthStar[]; todayFull: boolean }) => void;
   openQuickCapture?: () => void;
   getDesktopSettings?: () => Promise<DesktopSettings>;
