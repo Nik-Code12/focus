@@ -38,6 +38,7 @@ import {
   Repeat,
   Search,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   Volume2,
@@ -70,6 +71,7 @@ import {
   formatWeekHeading,
   getDaySelectOptions,
   getWeekDaysISO,
+  getTaskTimeByDate,
   getWeekStartISO,
   isRoutineScheduledOnDate,
   MAX_NORTH_STARS,
@@ -1527,6 +1529,54 @@ const SPRINT_PRESETS: Array<{ label: string; minutes: number | null }> = [
   { label: '60m', minutes: 60 },
 ];
 
+const TEXT_ENTRY = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, select, [contenteditable="true"], [contenteditable=""]';
+const CONTROL =
+  'button, a[href], summary, input, [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=option], [role=menuitem], [role=slider]';
+
+/**
+ * Space starts or pauses the Focus Pod's task, wherever the pod is shown (Today and full
+ * focus mode). It leaves Space alone while typing, while a dialog is open, and on a control
+ * reached with the keyboard (where Space activates it). A control that only has focus from
+ * a mouse click doesn't take Space: it loses focus and the timer toggles instead.
+ */
+function useSpaceToToggleTimer(onToggle: (() => void) | null) {
+  const toggleRef = useRef(onToggle);
+  toggleRef.current = onToggle;
+  const enabled = onToggle !== null;
+  useEffect(() => {
+    if (!enabled) return;
+    // Whether focus last moved by pointer (click/tap) or by keyboard navigation.
+    let pointerFocus = false;
+    const onPointerDown = () => {
+      pointerFocus = true;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== ' ') {
+        if (e.key === 'Tab' || e.key.startsWith('Arrow')) pointerFocus = false;
+        return;
+      }
+      if (e.repeat || e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest(TEXT_ENTRY)) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const control = target?.closest(CONTROL);
+      if (control && !pointerFocus) return;
+      e.preventDefault();
+      if (control instanceof HTMLElement) control.blur();
+      toggleRef.current?.();
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [enabled]);
+}
+
 export function FocusPod({ full = false }: { full?: boolean }) {
   const {
     tasks,
@@ -1558,6 +1608,17 @@ export function FocusPod({ full = false }: { full?: boolean }) {
   const activeChecklist = active ? checklistProgress(active) : { done: 0, total: 0 };
   const checklistAllDone = activeChecklist.total > 0 && activeChecklist.done === activeChecklist.total;
   const activeQuest = active ? questOf(active.questId) : undefined;
+
+  const togglePlay = active
+    ? () => {
+        if (running) {
+          toggleTimer(active.id);
+        } else {
+          startTimer(active.id);
+        }
+      }
+    : null;
+  useSpaceToToggleTimer(togglePlay);
 
   return (
     <section
@@ -1615,13 +1676,9 @@ export function FocusPod({ full = false }: { full?: boolean }) {
               <Button
                 className="pod-play"
                 aria-label={running ? 'Pause focus timer' : 'Start focus timer'}
-                onClick={() => {
-                  if (running) {
-                    toggleTimer(active.id);
-                  } else {
-                    startTimer(active.id);
-                  }
-                }}
+                aria-keyshortcuts="Space"
+                title={running ? 'Pause (Space)' : 'Start (Space)'}
+                onClick={() => togglePlay?.()}
               >
                 {running ? <Pause /> : <Play />}
               </Button>
@@ -1777,6 +1834,49 @@ function useTaskDragAndDrop({ promoteTopIfPaused }: { promoteTopIfPaused: boolea
   return { draggingId, clearDrag, makeCardDragProps };
 }
 
+/**
+ * Yesterday's closeout locked in a First Move that is open and on today's list, and nothing
+ * has been started today yet. Returns that task, or null once the day is under way.
+ */
+function useFirstMoveToStart(): Task | null {
+  const { tasks, todayISO, dailyReviews, running } = useQuest();
+  if (running) return null;
+  const id = dailyReviews[addDaysISO(todayISO, -1)]?.firstMoveTaskId;
+  const task = id ? tasks.find(t => t.id === id) : undefined;
+  if (!task || task.done || task.scheduledDate !== todayISO) return null;
+  const startedToday = tasks.some(t => (getTaskTimeByDate(t)[todayISO] ?? 0) > 0);
+  return startedToday ? null : task;
+}
+
+function FirstMoveCard({ task }: { task: Task }) {
+  const { activeId, startTimer, questOf } = useQuest();
+  // Space starts the Focus Pod's task; only advertise it when that is the First Move.
+  const spaceStartsIt = activeId === task.id;
+  return (
+    <section
+      className="first-move-card"
+      style={questStyle(questOf(task.questId))}
+      aria-label="First move"
+    >
+      <Star className="first-move-star" aria-hidden="true" />
+      <div className="first-move-copy">
+        <span className="first-move-label">First move · locked in last night</span>
+        <strong>{task.title}</strong>
+      </div>
+      <QuestBadge questId={task.questId} />
+      <Button
+        size="sm"
+        className="first-move-start"
+        aria-label={`Start first move: ${task.title}`}
+        onClick={() => startTimer(task.id)}
+      >
+        <Play /> Start
+        {spaceStartsIt && <kbd>Space</kbd>}
+      </Button>
+    </section>
+  );
+}
+
 export function HomeView() {
   const {
     tasks,
@@ -1790,6 +1890,7 @@ export function HomeView() {
     dailyReviews,
   } = useQuest();
   const navigate = useNavigate();
+  const firstMove = useFirstMoveToStart();
   const [filter, setFilter] = useState(false);
   const [quest, setQuest] = useState('all');
   const [doneExpanded, setDoneExpanded] = useState(true);
@@ -1877,6 +1978,7 @@ export function HomeView() {
           </div>
         </div>
       )}
+      {firstMove && <FirstMoveCard task={firstMove} />}
       {activeQuests.length === 0 && (
         <div className="north-star-setup" role="status">
           <Compass aria-hidden="true" />
