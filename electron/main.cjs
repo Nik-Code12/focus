@@ -15,6 +15,11 @@ const http = require("node:http");
 const path = require("node:path");
 const { createDataApi, localDateISO } = require("./data-api.cjs");
 const { createCaptureQueue } = require("./capture-queue.cjs");
+const {
+  CAPTURE_HEIGHT,
+  CAPTURE_WIDTH,
+  createCaptureWindowController,
+} = require("./capture-window.cjs");
 const { createSprintAlert } = require("./sprint-alert.cjs");
 const { prepareDataDir } = require("./data-dir.cjs");
 
@@ -220,6 +225,7 @@ let embeddedServer = null;
 let isQuitting = false;
 let desktopSettings = loadDesktopSettings();
 let quickCaptureMeta = readFallbackQuickCaptureMeta();
+const captureWindowCtrl = createCaptureWindowController();
 
 // Quick captures wait in a pending file until the main window confirms it added them.
 const captureQueue = createCaptureQueue({
@@ -265,8 +271,8 @@ function createCaptureWindow() {
   if (captureWindow && !captureWindow.isDestroyed()) return captureWindow;
   captureWindow = new BrowserWindow({
     // The capture bar (540 x 142) plus the margins in quick-capture.html that hold its shadow.
-    width: 580,
-    height: 186,
+    width: CAPTURE_WIDTH,
+    height: CAPTURE_HEIGHT,
     frame: false,
     transparent: true,
     resizable: false,
@@ -283,9 +289,7 @@ function createCaptureWindow() {
   });
 
   captureWindow.on("blur", () => {
-    if (captureWindow && !captureWindow.isDestroyed()) {
-      captureWindow.hide();
-    }
+    captureWindowCtrl.onBlur(captureWindow);
   });
 
   captureWindow.loadFile(path.join(__dirname, "quick-capture.html"));
@@ -295,28 +299,23 @@ function createCaptureWindow() {
 function toggleQuickCapture() {
   const win = createCaptureWindow();
   if (win.isVisible()) {
-    win.hide();
+    captureWindowCtrl.hide(win);
     return;
   }
 
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
-  const { x, y, width, height } = display.workArea;
-  const winBounds = win.getBounds();
-  const targetX = Math.round(x + (width - winBounds.width) / 2);
-  const targetY = Math.round(y + Math.max(64, height * 0.22));
-  win.setPosition(targetX, targetY, false);
 
-  const sendInit = () => {
-    win.webContents.send("quick-capture:init", quickCaptureMeta);
-    win.show();
-    win.focus();
+  const showNow = () => {
+    captureWindowCtrl.show(win, display.workArea, () => {
+      win.webContents.send("quick-capture:init", quickCaptureMeta);
+    });
   };
 
   if (win.webContents.isLoading()) {
-    win.webContents.once("did-finish-load", sendInit);
+    win.webContents.once("did-finish-load", showNow);
   } else {
-    sendInit();
+    showNow();
   }
 }
 
@@ -383,9 +382,7 @@ if (!gotSingleInstanceLock) {
   });
 
   ipcMain.on("quick-capture:close", () => {
-    if (captureWindow && !captureWindow.isDestroyed()) {
-      captureWindow.hide();
-    }
+    captureWindowCtrl.hide(captureWindow);
   });
 
   // The capture window stays open to show where the item went, then closes itself.
@@ -503,6 +500,7 @@ if (!gotSingleInstanceLock) {
 
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
+    captureWindowCtrl.dispose();
     captureQueue.dispose();
     sprintAlert.cancel();
     if (embeddedServer) {

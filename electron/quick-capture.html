@@ -388,6 +388,10 @@
         }
       });
 
+      window.addEventListener('focus', () => {
+        input.focus();
+      });
+
       window.quickCapture.onInit((meta) => {
         northStars = Array.isArray(meta.northStars) ? meta.northStars.slice(0, 3) : [];
         todayFull = Boolean(meta.todayFull);
