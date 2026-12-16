@@ -16,15 +16,28 @@ const path = require("node:path");
 const { createDataApi, localDateISO } = require("./data-api.cjs");
 const { createCaptureQueue } = require("./capture-queue.cjs");
 const { createSprintAlert } = require("./sprint-alert.cjs");
+const { prepareDataDir } = require("./data-dir.cjs");
 
 const projectRoot = path.resolve(__dirname, "..");
 const distDir = path.join(projectRoot, "dist");
 const fallbackPublicDir = path.join(projectRoot, ".output", "public");
 const iconPath = path.join(projectRoot, "public", "focus-icon.ico");
-// FOCUS_DATA_DIR lets the data live outside the repo (and lets smoke tests use a scratch copy).
-const dataDir = process.env.FOCUS_DATA_DIR
-  ? path.resolve(process.env.FOCUS_DATA_DIR)
-  : path.join(projectRoot, "data");
+// Take the single-instance lock before touching the data folder, so a second launch never
+// moves the data out from under the instance that is running.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+// The data lives in the app's own folder (%APPDATA%\Focus\data on Windows); FOCUS_DATA_DIR
+// overrides it (smoke tests use a scratch copy). Data from older versions in the repo's data/
+// folder is moved there once; if that fails, the old folder keeps being used.
+const dataSetup = prepareDataDir({
+  legacyDir: path.join(projectRoot, "data"),
+  move: gotSingleInstanceLock,
+});
+const dataDir = dataSetup.dataDir;
+if (dataSetup.migrated) console.log(`[focus] Moved data to ${dataSetup.movedTo}`);
+if (dataSetup.error) console.error(`[focus] Could not move data (${dataSetup.error}); using ${dataDir}`);
+if (dataSetup.legacyLeftover) {
+  console.warn(`[focus] Using ${dataDir}; older data in ${dataSetup.legacyLeftover} was not moved.`);
+}
 const dataFile = path.join(dataDir, "focus-data.json");
 const desktopSettingsFile = path.join(dataDir, "desktop-settings.json");
 const pendingCapturesFile = path.join(dataDir, "quick-capture-pending.json");
@@ -348,7 +361,6 @@ function setupTray() {
   }
 }
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
@@ -386,6 +398,10 @@ if (!gotSingleInstanceLock) {
 
   ipcMain.on("quick-capture:ready", (event) => {
     if (fromMainWindow(event)) captureQueue.setReady(true);
+  });
+
+  ipcMain.on("data-folder:open", (event) => {
+    if (fromMainWindow(event)) void shell.openPath(dataDir);
   });
 
   ipcMain.on("sprint-alert:schedule", (event, payload) => {

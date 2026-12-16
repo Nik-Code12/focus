@@ -43,6 +43,8 @@ export type FocusDesktopAPI = {
   ) => () => void;
   syncQuickCaptureMeta?: (meta: { northStars: QuickCaptureNorthStar[]; todayFull: boolean }) => void;
   openQuickCapture?: () => void;
+  /** Opens the folder holding focus-data.json and its backups in the file manager. */
+  openDataFolder?: () => void;
   scheduleSprintAlert?: (alert: SprintAlert) => void;
   cancelSprintAlert?: () => void;
   getDesktopSettings?: () => Promise<DesktopSettings>;

@@ -26,6 +26,7 @@ import {
   Compass,
   CornerDownLeft,
   Download,
+  FolderOpen,
   Ellipsis,
   Filter,
   GripVertical,
@@ -450,6 +451,18 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         closeOnRun: false,
         run: () => fileInputRef.current?.click(),
       },
+      ...(getFocusDesktop()?.openDataFolder
+        ? [
+            {
+              key: 'open-data-folder',
+              group: 'Data & Backup',
+              label: 'Open data folder',
+              icon: <FolderOpen />,
+              closeOnRun: true,
+              run: () => getFocusDesktop()?.openDataFolder?.(),
+            },
+          ]
+        : []),
       {
         key: 'erase-all-data',
         group: 'Data & Backup',
@@ -459,7 +472,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         run: () => {
           const ok = window.confirm(
             `Erase everything in Focus?\n\nThis deletes all ${tasks.length} tasks, your North Stars, routines and daily reviews. ` +
-              'On desktop, a safety copy of the current data is kept in data/backups.',
+              'On desktop, a safety copy of the current data is kept in the backups of the data folder (Ctrl+K → Open data folder).',
           );
           if (ok) clearAllData();
         },
@@ -499,7 +512,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
             e.target.value = '';
             const ok = window.confirm(
               `Replace all current Focus data with “${file.name}”?\n\n` +
-                'On desktop, a safety copy of the current data is kept in data/backups.',
+                'On desktop, a safety copy of the current data is kept in the backups of the data folder (Ctrl+K → Open data folder).',
             );
             if (!ok) return;
             const reader = new FileReader();

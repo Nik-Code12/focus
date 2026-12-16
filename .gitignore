@@ -25,14 +25,9 @@ dist-ssr/
 *.p12
 *.pfx
 
-# User Focus data & local backups (never commit personal data)
-data/*.json
-data/*.tmp
-data/*.log
-data/backups/*.json
-data/backups/*.tmp
-!data/.gitkeep
-!data/backups/.gitkeep
+# Focus keeps its data in the app's own folder (%APPDATA%\Focus\data on Windows).
+# The old in-repo data/ folder may still hold a copy from before the move: never commit it.
+data/
 
 # Wrangler / Cloudflare
 .wrangler/

@@ -16,11 +16,14 @@ const require = createRequire(import.meta.url);
 const { createDataApi } = require("./electron/data-api.cjs") as {
   createDataApi: (options: { dataDir: string }) => DataApiHandler;
 };
+const { prepareDataDir } = require("./electron/data-dir.cjs") as {
+  prepareDataDir: (options: { legacyDir: string; move: boolean }) => { dataDir: string };
+};
 
 function handleDataApi(req: IncomingMessage, res: ServerResponse) {
-  const dataDir = process.env["FOCUS_DATA_DIR"]
-    ? path.resolve(process.env["FOCUS_DATA_DIR"])
-    : path.resolve(process.cwd(), "data");
+  // The same folder as the desktop app (FOCUS_DATA_DIR, else %APPDATA%\Focus\data). The dev
+  // server never moves data out of the old data/ folder; until the app has, it uses that one.
+  const { dataDir } = prepareDataDir({ legacyDir: path.resolve(process.cwd(), "data"), move: false });
   createDataApi({ dataDir })(req, res);
 }
 

@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld("focusDesktop", {
   openQuickCapture: () => {
     ipcRenderer.send("quick-capture:open");
   },
+  openDataFolder: () => {
+    ipcRenderer.send("data-folder:open");
+  },
   // The main process shows a Windows notification at `at` unless the window is focused.
   scheduleSprintAlert: (alert) => {
     ipcRenderer.send("sprint-alert:schedule", alert);
