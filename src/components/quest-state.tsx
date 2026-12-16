@@ -13,6 +13,7 @@ import {
   tasksWithLiveTimer,
   liveElapsedSeconds,
   MAX_NORTH_STARS,
+  sprintEndsAt,
   openTasksCountForDate,
   seedData,
   type FocusSettings,
@@ -47,12 +48,60 @@ export type DiskStatus = 'pending' | 'ready' | 'unavailable' | 'error';
 type DataOp = (d: QuestData) => QuestData;
 import {
   playDayWonChord,
+  playSprintDoneChime,
   playSubstepTick,
   playTaskCompleteChime,
   playTomorrowLockedChime,
   type RewardEvent,
 } from '@/lib/rewards';
 import { getFocusDesktop } from '@/lib/desktop-bridge';
+
+/** An in-app sprint alert that fires later than this (sleep, a hidden window) is skipped. */
+const SPRINT_ALERT_GRACE_MS = 60_000;
+
+/**
+ * Alerts once when the running sprint reaches its target: a chime and a toast in the window,
+ * and (desktop app) a Windows notification from the main process when the window isn't
+ * focused. Rescheduled when the timer pauses or resumes, cancelled when the sprint changes.
+ */
+function useSprintAlert(
+  data: QuestData,
+  sprint: SprintTarget | null,
+  emitReward: (event: Omit<RewardEvent, 'id'>, durationMs?: number) => void,
+) {
+  const task = sprint ? data.tasks.find(t => t.id === sprint.taskId) : undefined;
+  const endsAt = sprint && task ? sprintEndsAt(task, data.activeTimer, sprint) : null;
+  const key = sprint ? `${sprint.taskId}:${sprint.minutes}:${sprint.baseSeconds}` : '';
+  const minutes = sprint?.minutes ?? 0;
+  const taskTitle = task?.title ?? '';
+  const color: QuestColor = data.quests.find(q => q.id === task?.questId)?.color ?? 'glacier';
+  const soundOn = (data.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
+  const firedRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (endsAt === null || firedRef.current.has(key)) return;
+    const delay = endsAt - Date.now();
+    if (delay <= 0) return;
+    const desktop = getFocusDesktop();
+    const title = `${minutes}m sprint done`;
+    desktop?.scheduleSprintAlert?.({ at: endsAt, title, body: taskTitle, silent: !soundOn });
+    const handle = window.setTimeout(() => {
+      firedRef.current.add(key);
+      if (Date.now() - endsAt > SPRINT_ALERT_GRACE_MS) return;
+      // In the desktop app a window in the tray still reports itself "visible", so go by
+      // focus: unfocused, the Windows notification makes the sound instead.
+      const hearsChime = desktop?.scheduleSprintAlert
+        ? document.hasFocus()
+        : document.visibilityState === 'visible';
+      if (hearsChime) playSprintDoneChime(soundOn);
+      emitReward({ kind: 'sprint', color, title, subtitle: taskTitle }, 4000);
+    }, delay);
+    return () => {
+      window.clearTimeout(handle);
+      desktop?.cancelSprintAlert?.();
+    };
+  }, [endsAt, key, minutes, taskTitle, color, soundOn, emitReward]);
+}
 
 function useQuestState() {
   const [todayISO, setTodayISO] = useState(() =>
@@ -97,6 +146,12 @@ function useQuestState() {
       }, durationMs);
     }
   }, []);
+
+  useSprintAlert(
+    data,
+    sprintTarget && sprintTarget.taskId === data.activeTimer.taskId ? sprintTarget : null,
+    emitReward,
+  );
 
   useEffect(() => {
     return () => {

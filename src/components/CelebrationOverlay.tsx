@@ -1,4 +1,4 @@
-import { Check, Lock, Sparkles } from 'lucide-react';
+import { Check, Lock, Sparkles, Timer } from 'lucide-react';
 import { useQuest } from '@/components/quest-state';
 
 const BURST_ANGLES = [0, 36, 72, 108, 144, 180, 216, 252, 288, 324];
@@ -55,6 +55,8 @@ export function CelebrationOverlay() {
               <Sparkles />
             ) : rewardEvent.kind === 'locked' ? (
               <Lock />
+            ) : rewardEvent.kind === 'sprint' ? (
+              <Timer />
             ) : (
               <Check />
             )}

@@ -678,6 +678,22 @@ export function liveElapsedSeconds(task: Task, timer: ActiveTimer, now: number):
 }
 
 /**
+ * When a running sprint reaches its target (epoch ms), or null when the timer isn't running
+ * on `task`. The sprint counts `minutes` from the task's elapsed `baseSeconds`; `task` must
+ * hold the saved (not live) elapsed time.
+ */
+export function sprintEndsAt(
+  task: Task,
+  timer: ActiveTimer,
+  sprint: { minutes: number; baseSeconds: number },
+): number | null {
+  if (timer.taskId !== task.id || timer.startedAtTimestamp === null || task.done) return null;
+  return (
+    timer.startedAtTimestamp + (sprint.minutes * 60 + sprint.baseSeconds - task.elapsedSeconds) * 1000
+  );
+}
+
+/**
  * Split a wall-clock interval `[startMs, endMs]` across Focus day boundaries (local midnight,
  * or `dayStartHour` o'clock when the day starts later). Returns a map of `'YYYY-MM-DD' -> seconds`
  * whose values sum exactly to `Math.max(0, Math.floor((endMs - startMs) / 1000))`.

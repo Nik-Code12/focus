@@ -21,6 +21,14 @@ export type QuickCaptureResult = {
   questName: string;
 };
 
+/** A notification for when the running sprint reaches its target (epoch ms `at`). */
+export type SprintAlert = {
+  at: number;
+  title: string;
+  body: string;
+  silent: boolean;
+};
+
 export type DesktopSettings = {
   launchAtLogin: boolean;
   trayEnabled: boolean;
@@ -35,6 +43,8 @@ export type FocusDesktopAPI = {
   ) => () => void;
   syncQuickCaptureMeta?: (meta: { northStars: QuickCaptureNorthStar[]; todayFull: boolean }) => void;
   openQuickCapture?: () => void;
+  scheduleSprintAlert?: (alert: SprintAlert) => void;
+  cancelSprintAlert?: () => void;
   getDesktopSettings?: () => Promise<DesktopSettings>;
   setDesktopSettings?: (patch: Partial<Pick<DesktopSettings, 'launchAtLogin' | 'trayEnabled'>>) => Promise<DesktopSettings>;
 };

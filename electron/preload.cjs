@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld("focusDesktop", {
   openQuickCapture: () => {
     ipcRenderer.send("quick-capture:open");
   },
+  // The main process shows a Windows notification at `at` unless the window is focused.
+  scheduleSprintAlert: (alert) => {
+    ipcRenderer.send("sprint-alert:schedule", alert);
+  },
+  cancelSprintAlert: () => {
+    ipcRenderer.send("sprint-alert:cancel");
+  },
   getDesktopSettings: () => ipcRenderer.invoke("desktop-settings:get"),
   setDesktopSettings: (patch) => ipcRenderer.invoke("desktop-settings:set", patch),
 });

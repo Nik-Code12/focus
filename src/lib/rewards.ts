@@ -2,7 +2,7 @@ import type { QuestColor } from '@/lib/quest-model';
 
 export type RewardEvent = {
   id: number;
-  kind: 'task' | 'substep' | 'day-won' | 'locked';
+  kind: 'task' | 'substep' | 'day-won' | 'locked' | 'sprint';
   color: QuestColor;
   title?: string | undefined;
   subtitle?: string | undefined;
@@ -90,6 +90,21 @@ export function playDayWonChord(enabled: boolean) {
     playTone(ctx, 659.25, 0.08, 0.5, 0.07, 'sine'); // E5
     playTone(ctx, 783.99, 0.16, 0.55, 0.07, 'triangle'); // G5
     playTone(ctx, 1046.5, 0.25, 0.65, 0.06, 'sine'); // C6
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Two soft bell strikes when a sprint reaches its target. */
+export function playSprintDoneChime(enabled: boolean) {
+  if (!enabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    playTone(ctx, 783.99, 0, 0.6, 0.07, 'sine'); // G5
+    playTone(ctx, 1174.66, 0.02, 0.45, 0.025, 'sine'); // D6 overtone
+    playTone(ctx, 783.99, 0.55, 0.8, 0.07, 'sine'); // G5 again
+    playTone(ctx, 1174.66, 0.57, 0.6, 0.025, 'sine');
   } catch {
     /* ignore */
   }

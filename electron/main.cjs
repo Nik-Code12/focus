@@ -2,6 +2,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  Notification,
   Tray,
   globalShortcut,
   ipcMain,
@@ -14,6 +15,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { createDataApi, localDateISO } = require("./data-api.cjs");
 const { createCaptureQueue } = require("./capture-queue.cjs");
+const { createSprintAlert } = require("./sprint-alert.cjs");
 
 const projectRoot = path.resolve(__dirname, "..");
 const distDir = path.join(projectRoot, "dist");
@@ -221,6 +223,19 @@ const captureQueue = createCaptureQueue({
   },
 });
 
+// Sprint target reached. When the main window is focused its own chime and toast cover it;
+// otherwise (in the tray, minimized or behind other windows) a Windows notification does.
+let sprintNotification = null;
+const sprintAlert = createSprintAlert({
+  fire: ({ title, body, silent }) => {
+    const focused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
+    if (focused || !Notification.isSupported()) return;
+    sprintNotification = new Notification({ title, body, silent, icon: iconPath });
+    sprintNotification.on("click", () => showMainWindow());
+    sprintNotification.show();
+  },
+});
+
 const fromMainWindow = (event) =>
   Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
 const fromCaptureWindow = (event) =>
@@ -373,6 +388,14 @@ if (!gotSingleInstanceLock) {
     if (fromMainWindow(event)) captureQueue.setReady(true);
   });
 
+  ipcMain.on("sprint-alert:schedule", (event, payload) => {
+    if (fromMainWindow(event)) sprintAlert.schedule(payload);
+  });
+
+  ipcMain.on("sprint-alert:cancel", (event) => {
+    if (fromMainWindow(event)) sprintAlert.cancel();
+  });
+
   ipcMain.handle("desktop-settings:get", () => desktopSettings);
   ipcMain.handle("desktop-settings:set", (_event, patch) => {
     if (patch && typeof patch === "object") {
@@ -464,6 +487,7 @@ if (!gotSingleInstanceLock) {
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
     captureQueue.dispose();
+    sprintAlert.cancel();
     if (embeddedServer) {
       embeddedServer.close();
     }
