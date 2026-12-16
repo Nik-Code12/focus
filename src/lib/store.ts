@@ -659,6 +659,31 @@ function maybePromoteTopTodayTask(
   return topToday ? { taskId: topToday.id, startedAtTimestamp: null } : activeTimer;
 }
 
+/**
+ * When a task sitting in the paused Focus Pod is moved off Today, swap the pod to the next
+ * open Today task — or clear it if none remain — so a moved task doesn't linger in Today's pod.
+ * A running timer is never touched.
+ */
+function reconcileActiveTimerAfterMove(
+  tasks: Task[],
+  activeTimer: ActiveTimer,
+  before: Task,
+  after: Task,
+  todayISO: string,
+  promoteTopIfPaused: boolean,
+): ActiveTimer {
+  if (activeTimer.startedAtTimestamp !== null) return activeTimer;
+  if (
+    activeTimer.taskId === before.id &&
+    before.scheduledDate === todayISO &&
+    after.scheduledDate !== todayISO
+  ) {
+    const nextToday = tasks.find(t => !t.done && t.scheduledDate === todayISO);
+    return { taskId: nextToday?.id ?? null, startedAtTimestamp: null };
+  }
+  return maybePromoteTopTodayTask(tasks, activeTimer, todayISO, promoteTopIfPaused);
+}
+
 /** What it takes to put one task back the way it was before a delete, completion or move. */
 export type TaskUndo = {
   before: Task;
@@ -817,32 +842,44 @@ export const actions = {
     }
 
     const todayISO = focusDayISO(now, dayStartHourOf(data));
+    let updatedTask: Task = existing;
+
+    const nextTasks = next.tasks.map(x => {
+      if (x.id !== id) return x;
+      const baseTask = patch.scheduledDate !== undefined ? preserveTimeByDate(x) : x;
+      const merged: Task = { ...baseTask, ...patch };
+      if (patch.elapsedSeconds !== undefined) {
+        const nextElapsed = Math.max(0, Math.floor(patch.elapsedSeconds));
+        merged.elapsedSeconds = nextElapsed;
+        const anchorDate = baseTask.done
+          ? (baseTask.completedOn ?? baseTask.scheduledDate ?? todayISO)
+          : todayISO;
+        const nextTimeByDate = reconcileTimeByDate(
+          getTaskTimeByDate(baseTask),
+          nextElapsed,
+          anchorDate,
+        );
+        if (nextTimeByDate) {
+          merged.timeByDate = nextTimeByDate;
+        } else {
+          delete merged.timeByDate;
+        }
+      }
+      updatedTask = markMissedIfMovedOffToday(x, merged, todayISO);
+      return updatedTask;
+    });
 
     return {
       ...next,
-      tasks: next.tasks.map(x => {
-        if (x.id !== id) return x;
-        const baseTask = patch.scheduledDate !== undefined ? preserveTimeByDate(x) : x;
-        const merged: Task = { ...baseTask, ...patch };
-        if (patch.elapsedSeconds !== undefined) {
-          const nextElapsed = Math.max(0, Math.floor(patch.elapsedSeconds));
-          merged.elapsedSeconds = nextElapsed;
-          const anchorDate = baseTask.done
-            ? (baseTask.completedOn ?? baseTask.scheduledDate ?? todayISO)
-            : todayISO;
-          const nextTimeByDate = reconcileTimeByDate(
-            getTaskTimeByDate(baseTask),
-            nextElapsed,
-            anchorDate,
-          );
-          if (nextTimeByDate) {
-            merged.timeByDate = nextTimeByDate;
-          } else {
-            delete merged.timeByDate;
-          }
-        }
-        return markMissedIfMovedOffToday(x, merged, todayISO);
-      }),
+      tasks: nextTasks,
+      activeTimer: reconcileActiveTimerAfterMove(
+        nextTasks,
+        next.activeTimer,
+        existing,
+        updatedTask,
+        todayISO,
+        false,
+      ),
     };
   },
 
@@ -882,7 +919,14 @@ export const actions = {
     return {
       ...data,
       tasks: nextTasks,
-      activeTimer: maybePromoteTopTodayTask(nextTasks, data.activeTimer, todayISO, promoteTopIfPaused),
+      activeTimer: reconcileActiveTimerAfterMove(
+        nextTasks,
+        data.activeTimer,
+        dragged,
+        moved,
+        todayISO,
+        promoteTopIfPaused,
+      ),
     };
   },
 
@@ -986,7 +1030,14 @@ export const actions = {
     return {
       ...data,
       tasks: nextTasks,
-      activeTimer: maybePromoteTopTodayTask(nextTasks, data.activeTimer, todayISO, promoteTopIfPaused),
+      activeTimer: reconcileActiveTimerAfterMove(
+        nextTasks,
+        data.activeTimer,
+        dragged,
+        moved,
+        todayISO,
+        promoteTopIfPaused,
+      ),
     };
   },
 
@@ -1022,16 +1073,26 @@ export const actions = {
     if (!dragged.done && !canScheduleOpenTaskOnDate(data.tasks, nextDate, dragged.id)) {
       return data;
     }
+    let shifted: Task = dragged;
+    const nextTasks = data.tasks.map(t => {
+      if (t.id !== draggedId) return t;
+      shifted = markMissedIfMovedOffToday(
+        t,
+        { ...preserveTimeByDate(t), scheduledDate: nextDate },
+        todayISO,
+      );
+      return shifted;
+    });
     return {
       ...data,
-      tasks: data.tasks.map(t =>
-        t.id === draggedId
-          ? markMissedIfMovedOffToday(
-              t,
-              { ...preserveTimeByDate(t), scheduledDate: nextDate },
-              todayISO,
-            )
-          : t,
+      tasks: nextTasks,
+      activeTimer: reconcileActiveTimerAfterMove(
+        nextTasks,
+        data.activeTimer,
+        dragged,
+        shifted,
+        todayISO,
+        false,
       ),
     };
   },

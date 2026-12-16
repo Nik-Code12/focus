@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Lock, Sparkles, Timer, X } from 'lucide-react';
 import { useQuest } from '@/components/quest-state';
 
@@ -22,10 +22,24 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
-/** The bottom-centre toast with up to two buttons; Ctrl+Z runs its Undo. */
+const TOAST_TEXT_ENTRY =
+  'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, select, [contenteditable="true"], [contenteditable=""]';
+const TOAST_CONTROL =
+  'button, a[href], summary, input, [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=option], [role=menuitem], [role=slider]';
+
+/** The bottom-centre toast with up to two buttons; Ctrl+Z runs Undo and Space starts Next. */
 function ActionToastHost() {
-  const { actionToast, dismissActionToast } = useQuest();
+  const { actionToast, dismissActionToast, hasFocusPod, running } = useQuest();
   const [paused, setPaused] = useState(false);
+  const prevRunningRef = useRef(running);
+
+  useEffect(() => {
+    const justStarted = !prevRunningRef.current && running;
+    prevRunningRef.current = running;
+    if (justStarted && actionToast?.actions.some(a => a.shortcut === 'Space')) {
+      dismissActionToast(actionToast.id);
+    }
+  }, [running, actionToast, dismissActionToast]);
 
   useEffect(() => {
     if (!actionToast || paused) return;
@@ -46,6 +60,42 @@ function ActionToastHost() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [actionToast, dismissActionToast]);
+
+  // When the Focus Pod isn't mounted (e.g. Plan or Review), Space on a "Next: …" toast still
+  // starts that task. When the pod IS mounted, the pod's own Space handler runs instead.
+  useEffect(() => {
+    const spaceAction = actionToast?.actions.find(a => a.shortcut === 'Space');
+    if (!actionToast || !spaceAction) return;
+    let pointerFocus = false;
+    const onPointerDown = () => {
+      pointerFocus = true;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ' ') {
+        if (e.key === 'Tab' || e.key.startsWith('Arrow')) pointerFocus = false;
+        return;
+      }
+      if (hasFocusPod() || e.repeat || e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest(TOAST_TEXT_ENTRY)) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const control = target?.closest(TOAST_CONTROL);
+      if (control && !pointerFocus) return;
+      e.preventDefault();
+      if (control instanceof HTMLElement) control.blur();
+      dismissActionToast(actionToast.id);
+      spaceAction.run();
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [actionToast, dismissActionToast, hasFocusPod]);
 
   return (
     <div className="action-toast-region" aria-live="polite" aria-atomic="true">

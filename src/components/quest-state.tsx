@@ -42,6 +42,9 @@ import {
   type TaskUndo,
 } from '@/lib/store';
 
+/** Stable empty fallback so `useMemo` dependencies don't invalidate when no routines exist. */
+const EMPTY_ROUTINES: Routine[] = [];
+
 /** A button on the action toast. `undo` also answers Ctrl+Z while the toast is up. */
 export type ActionToastAction = { label: string; run: () => void; shortcut?: string; undo?: boolean };
 /** A short message at the bottom of the screen with up to two buttons (Next task, Undo...). */
@@ -165,6 +168,15 @@ function useQuestState() {
   const pendingOpsRef = useRef<DataOp[] | null>([]);
   const rewardSeqRef = useRef(0);
   const rewardTimerRef = useRef<number | null>(null);
+  const focusPodCountRef = useRef(0);
+
+  const registerFocusPod = useCallback(() => {
+    focusPodCountRef.current += 1;
+    return () => {
+      focusPodCountRef.current = Math.max(0, focusPodCountRef.current - 1);
+    };
+  }, []);
+  const hasFocusPod = useCallback(() => focusPodCountRef.current > 0, []);
 
   const emitReward = useCallback((event: Omit<RewardEvent, 'id'>, durationMs = 2400) => {
     rewardSeqRef.current += 1;
@@ -226,6 +238,7 @@ function useQuestState() {
     }
     let next = result.data;
     for (const op of ops) next = op(next);
+    dataRef.current = next;
     setData(next);
     saveLocalData(next);
     if (ops.length > 0) saveDiskData(next);
@@ -236,6 +249,7 @@ function useQuestState() {
     const clientToday = focusDayISO(Date.now(), dayStartHourOf(localLoaded));
     todayRef.current = clientToday;
     setTodayISO(clientToday);
+    dataRef.current = localLoaded;
     setData(localLoaded);
     saveLocalData(localLoaded);
     setNow(coarseClock(Date.now()));
@@ -263,11 +277,6 @@ function useQuestState() {
     void syncWithDiskOnStartup().then(applyDiskResult);
   }, [applyDiskResult]);
 
-  /** Record a change for replay while the disk copy is not loaded yet. */
-  const record = (op: DataOp) => {
-    pendingOpsRef.current?.push(op);
-  };
-
   const running = data.activeTimer.startedAtTimestamp !== null;
 
   /**
@@ -280,11 +289,13 @@ function useQuestState() {
     if (nextToday === todayRef.current) return;
     todayRef.current = nextToday;
     setTodayISO(nextToday);
-    setData(d => {
-      const next = actions.beginDay(d, nextToday);
-      if (next !== d) saveData(next);
-      return next;
-    });
+    const before = dataRef.current;
+    const next = actions.beginDay(before, nextToday);
+    if (next !== before) {
+      dataRef.current = next;
+      setData(next);
+      saveData(next);
+    }
   }, []);
 
   // Data loaded or the day-start setting changed: re-evaluate which day it is.
@@ -301,17 +312,32 @@ function useQuestState() {
     [checkDay],
   );
 
-  const apply = useCallback((fn: (d: QuestData, at: number) => QuestData) => {
+  /**
+   * Run a pure state transition once against the latest state, record it for disk replay if
+   * startup sync hasn't finished yet, update React state, and persist outside any updater
+   * function (so React StrictMode / concurrent re-invocation never replays side effects).
+   */
+  const commitOp = useCallback((fn: (d: QuestData, at: number) => QuestData) => {
     const at = Date.now();
     const op: DataOp = d => fn(d, at);
     pendingOpsRef.current?.push(op);
     setNow(coarseClock(at));
-    setData(d => {
-      const next = op(d);
-      if (next !== d) saveData(next);
-      return next;
-    });
+    const before = dataRef.current;
+    const after = op(before);
+    if (after !== before) {
+      dataRef.current = after;
+      setData(after);
+      saveData(after);
+    }
+    return { before, after, at };
   }, []);
+
+  const apply = useCallback(
+    (fn: (d: QuestData, at: number) => QuestData) => {
+      commitOp(fn);
+    },
+    [commitOp],
+  );
 
   /** Put a task back as it was; says so when its day has filled up since. */
   const undoTaskChange = (undo: TaskUndo) => {
@@ -333,9 +359,7 @@ function useQuestState() {
 
   /** Apply a move and, when it changed the task's day, offer to undo it. */
   const moveWithUndo = (id: string, fn: (d: QuestData, at: number) => QuestData) => {
-    const before = dataRef.current;
-    const after = fn(before, Date.now());
-    apply(fn);
+    const { before, after } = commitOp(fn);
     const was = before.tasks.find(t => t.id === id);
     const now = after.tasks.find(t => t.id === id);
     if (!was || !now || was.scheduledDate === now.scheduledDate) return;
@@ -349,9 +373,7 @@ function useQuestState() {
   };
 
   const deleteTask = (id: string) => {
-    const before = dataRef.current;
-    const after = actions.deleteTask(before, id);
-    apply(d => actions.deleteTask(d, id));
+    const { before, after } = commitOp(d => actions.deleteTask(d, id));
     const undo = captureTaskUndo(before, after, id);
     if (!undo || after === before) return;
     showActionToast({ message: 'Task deleted', detail: undo.before.title, actions: [undoButton(undo)] });
@@ -359,7 +381,7 @@ function useQuestState() {
 
   const weekDays = useMemo(() => getWeekDaysISO(todayISO, 0), [todayISO]);
   const questOf = (id: string) => data.quests.find(q => q.id === id);
-  const routines = data.routines ?? [];
+  const routines = data.routines ?? EMPTY_ROUTINES;
   const activeQuests = useMemo(() => data.quests.filter(q => !q.archived), [data.quests]);
   const settings: FocusSettings = useMemo(
     () => ({ ...DEFAULT_SETTINGS, ...(data.settings ?? {}) }),
@@ -448,149 +470,119 @@ function useQuestState() {
   }, [apply]);
 
   const complete = (id: string, origin?: { x?: number; y?: number }) => {
-    const at = Date.now();
-    const before = dataRef.current;
-    const finished = before.tasks.find(t => t.id === id);
-    if (finished && !finished.done) {
-      const after = actions.complete(before, id, at);
-      const undo = captureTaskUndo(before, after, id);
-      if (undo && after !== before) {
-        const upNext = nextTodayTask(after, finished, todayRef.current);
-        showActionToast(
-          upNext
-            ? {
-                message: `Next: ${upNext.title}`,
-                detail: `Done: ${finished.title}`,
-                actions: [
-                  {
-                    label: 'Start',
-                    run: () => apply((d, t) => actions.startTimer(d, upNext.id, t)),
-                    ...(after.activeTimer.taskId === upNext.id ? { shortcut: 'Space' } : {}),
-                  },
-                  undoButton(undo),
-                ],
-              }
-            : { message: 'Task completed', detail: finished.title, actions: [undoButton(undo)] },
-        );
-      }
-    }
-    record(d => actions.complete(d, id, at));
-    setNow(coarseClock(at));
-    setData(d => {
-      const target = d.tasks.find(t => t.id === id);
-      const wasDone = target?.done ?? false;
-      const next = actions.complete(d, id, at);
-      if (next !== d) {
-        saveData(next);
-        if (!wasDone && target) {
-          const soundOn = (next.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
-          const completedTask = next.tasks.find(t => t.id === id);
-          const quest = next.quests.find(q => q.id === target.questId);
-          // actions.complete records the day the first time it is won; only then celebrate.
-          const celebrateDayWon = next.dayWonOn !== d.dayWonOn;
-          const color: QuestColor = quest?.color ?? 'glacier';
-          const focusSecs = completedTask?.elapsedSeconds ?? target.elapsedSeconds;
-          const timeLabel = focusSecs >= 60 ? ` · ${formatDurationHM(focusSecs)} focused` : '';
+    const { before, after } = commitOp((d, at) => actions.complete(d, id, at));
+    if (after === before) return;
+    const target = before.tasks.find(t => t.id === id);
+    if (!target || target.done) return;
 
-          if (celebrateDayWon) {
-            playDayWonChord(soundOn);
-            emitReward(
-              {
-                kind: 'day-won',
-                color,
-                title: 'Day won',
-                subtitle: `${quest?.name ?? 'North Star'}${timeLabel}`,
-                x: origin?.x,
-                y: origin?.y,
-              },
-              3400,
-            );
-          } else {
-            playTaskCompleteChime(soundOn);
-            emitReward(
-              {
-                kind: 'task',
-                color,
-                title: `${quest?.name ?? 'Completed'}${timeLabel}`,
-                subtitle: target.title,
-                x: origin?.x,
-                y: origin?.y,
-              },
-              2200,
-            );
-          }
-        }
-      }
-      return next;
-    });
+    const undo = captureTaskUndo(before, after, id);
+    if (undo) {
+      const upNext = nextTodayTask(after, target, todayRef.current);
+      showActionToast(
+        upNext
+          ? {
+              message: `Next: ${upNext.title}`,
+              detail: `Done: ${target.title}`,
+              actions: [
+                {
+                  label: 'Start',
+                  run: () => apply((d, t) => actions.startTimer(d, upNext.id, t)),
+                  ...(after.activeTimer.taskId === upNext.id ? { shortcut: 'Space' } : {}),
+                },
+                undoButton(undo),
+              ],
+            }
+          : { message: 'Task completed', detail: target.title, actions: [undoButton(undo)] },
+      );
+    }
+
+    const soundOn = (after.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
+    const completedTask = after.tasks.find(t => t.id === id);
+    const quest = after.quests.find(q => q.id === target.questId);
+    // actions.complete records the day the first time it is won; only then celebrate.
+    const celebrateDayWon = after.dayWonOn !== before.dayWonOn;
+    const color: QuestColor = quest?.color ?? 'glacier';
+    const focusSecs = completedTask?.elapsedSeconds ?? target.elapsedSeconds;
+    const timeLabel = focusSecs >= 60 ? ` · ${formatDurationHM(focusSecs)} focused` : '';
+
+    if (celebrateDayWon) {
+      playDayWonChord(soundOn);
+      emitReward(
+        {
+          kind: 'day-won',
+          color,
+          title: 'Day won',
+          subtitle: `${quest?.name ?? 'North Star'}${timeLabel}`,
+          x: origin?.x,
+          y: origin?.y,
+        },
+        3400,
+      );
+    } else {
+      playTaskCompleteChime(soundOn);
+      emitReward(
+        {
+          kind: 'task',
+          color,
+          title: `${quest?.name ?? 'Completed'}${timeLabel}`,
+          subtitle: target.title,
+          x: origin?.x,
+          y: origin?.y,
+        },
+        2200,
+      );
+    }
   };
 
   const toggleChecklistItem = (taskId: string, itemId: string, origin?: { x?: number; y?: number }) => {
-    const at = Date.now();
-    // Ticking the last open step: offer to complete the task itself.
-    const owner = dataRef.current.tasks.find(t => t.id === taskId);
-    const steps = owner?.checklist ?? [];
-    const ticked = steps.find(i => i.id === itemId);
-    if (owner && !owner.done && ticked && !ticked.done && steps.every(i => i.done || i.id === itemId)) {
+    const { before, after } = commitOp(d => actions.toggleChecklistItem(d, taskId, itemId));
+    if (after === before) return;
+    const task = before.tasks.find(t => t.id === taskId);
+    const steps = task?.checklist ?? [];
+    const item = steps.find(i => i.id === itemId);
+    if (task && !task.done && item && !item.done && steps.every(i => i.done || i.id === itemId)) {
       showActionToast({
         message: 'All steps done',
-        detail: owner.title,
+        detail: task.title,
         actions: [{ label: 'Complete task', run: () => complete(taskId) }],
       });
     }
-    record(d => actions.toggleChecklistItem(d, taskId, itemId));
-    setNow(coarseClock(at));
-    setData(d => {
-      const task = d.tasks.find(t => t.id === taskId);
-      const item = task?.checklist?.find(i => i.id === itemId);
-      const next = actions.toggleChecklistItem(d, taskId, itemId);
-      if (next !== d) {
-        saveData(next);
-        if (item && !item.done) {
-          const soundOn = (next.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
-          const quest = next.quests.find(q => q.id === task?.questId);
-          playSubstepTick(soundOn);
-          emitReward(
-            {
-              kind: 'substep',
-              color: quest?.color ?? 'glacier',
-              x: origin?.x,
-              y: origin?.y,
-            },
-            900,
-          );
-        }
-      }
-      return next;
-    });
+    if (item && !item.done) {
+      const soundOn = (after.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
+      const quest = after.quests.find(q => q.id === task?.questId);
+      playSubstepTick(soundOn);
+      emitReward(
+        {
+          kind: 'substep',
+          color: quest?.color ?? 'glacier',
+          x: origin?.x,
+          y: origin?.y,
+        },
+        900,
+      );
+    }
   };
 
   const lockTomorrow = (reviewDateISO: string, firstMoveTaskId: string | null) => {
-    const at = Date.now();
-    record(d => actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at));
-    setNow(coarseClock(at));
-    setData(d => {
-      const next = actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at);
-      if (next !== d) {
-        saveData(next);
-        const soundOn = (next.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
-        playTomorrowLockedChime(soundOn);
-        const firstMove = firstMoveTaskId
-          ? next.tasks.find(t => t.id === firstMoveTaskId)
-          : undefined;
-        const quest = firstMove ? next.quests.find(q => q.id === firstMove.questId) : undefined;
-        emitReward(
-          {
-            kind: 'locked',
-            color: quest?.color ?? 'glacier',
-            title: 'Tomorrow locked in',
-            subtitle: firstMove ? `First move: ${firstMove.title}` : 'Your slate is set.',
-          },
-          2800,
-        );
-      }
-      return next;
-    });
+    const { before, after } = commitOp((d, at) =>
+      actions.lockTomorrow(d, reviewDateISO, firstMoveTaskId, at),
+    );
+    if (after === before) return;
+    const soundOn = (after.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
+    playTomorrowLockedChime(soundOn);
+    const firstMove = firstMoveTaskId
+      ? after.tasks.find(t => t.id === firstMoveTaskId)
+      : undefined;
+    const quest = firstMove ? after.quests.find(q => q.id === firstMove.questId) : undefined;
+    emitReward(
+      {
+        kind: 'locked',
+        color: quest?.color ?? 'glacier',
+        title: 'Tomorrow locked in',
+        subtitle: firstMove ? `First move: ${firstMove.title}` : 'Your slate is set.',
+      },
+      2800,
+    );
   };
 
   return {
@@ -624,6 +616,8 @@ function useQuestState() {
     dismissReward: () => setRewardEvent(null),
     actionToast,
     dismissActionToast,
+    registerFocusPod,
+    hasFocusPod,
     /** The sprint target for the task in the Focus Pod (null when Open or set for another task). */
     sprint: sprintTarget && sprintTarget.taskId === data.activeTimer.taskId ? sprintTarget : null,
     setSprint: setSprintTarget,
@@ -657,8 +651,13 @@ function useQuestState() {
           todayRef.current,
         ),
       ),
-    updateTask: (id: string, patch: Partial<Omit<Task, 'id'>>) =>
-      apply((d, at) => actions.updateTask(d, id, patch, at)),
+    updateTask: (id: string, patch: Partial<Omit<Task, 'id'>>) => {
+      if (patch.scheduledDate !== undefined) {
+        moveWithUndo(id, (d, at) => actions.updateTask(d, id, patch, at));
+      } else {
+        apply((d, at) => actions.updateTask(d, id, patch, at));
+      }
+    },
     addChecklistItem: (taskId: string, title: string) =>
       apply(d => actions.addChecklistItem(d, taskId, { id: crypto.randomUUID(), title })),
     toggleChecklistItem,

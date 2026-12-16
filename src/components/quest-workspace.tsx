@@ -1602,7 +1602,9 @@ export function FocusPod({ full = false }: { full?: boolean }) {
     questOf,
     sprint,
     setSprint,
+    registerFocusPod,
   } = useQuest();
+  useEffect(() => registerFocusPod(), [registerFocusPod]);
   const navigate = useNavigate();
   const active = tasks.find(t => t.id === activeId && !t.done);
   // The pod is one of the few places that redraws on every clock tick.
