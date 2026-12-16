@@ -1,4 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   Archive,
@@ -6,6 +16,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ArrowLeft,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -286,12 +297,11 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
     const q = query.trim().toLowerCase();
     const views = (
       [
-        ['/', 'Home'],
+        ['/', 'Today'],
         ['/plan', 'Plan'],
-        ['/focus', 'Focus'],
         ['/quests', 'North Stars'],
-        ['/overview', 'Overview'],
         ['/review', 'Review'],
+        ['/focus', 'Full focus mode'],
       ] as const
     )
       .filter(([, l]) => !q || l.toLowerCase().includes(q))
@@ -313,8 +323,9 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         icon: <Play />,
         closeOnRun: true,
         run: () => {
+          // Start it and show it in Today's Focus Pod; full focus mode is opt-in.
           startTimer(t.id);
-          navigate({ to: '/focus' });
+          navigate({ to: '/' });
         },
       }));
     const todayFull = !canScheduleOnDate(todayISO);
@@ -579,10 +590,16 @@ function DiskStatusBanner() {
   );
 }
 
+const subscribeNever = () => () => {};
+
 export function WorkspaceHeader() {
   const [open, setOpen] = useState(false);
   const { running } = useQuest();
   const pathname = useRouterState({ select: s => s.location.pathname });
+  // The app serves the pre-rendered start page for every address, and React keeps
+  // pre-rendered attributes it disagrees with when it takes over. Re-mounting the header
+  // once after that makes the highlighted tab match the actual page.
+  const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
   const isFocusView = pathname === '/focus';
 
   useEffect(() => {
@@ -604,7 +621,7 @@ export function WorkspaceHeader() {
     : 'workspace-nav';
 
   const headerNode = (
-    <header className={navClasses}>
+    <header key={hydrated ? 'client' : 'prerendered'} className={navClasses}>
       <Link to="/" className="wordmark">
         <span className="quest-logo" />
         Focus
@@ -612,11 +629,9 @@ export function WorkspaceHeader() {
       <nav className="view-tabs" aria-label="Main navigation">
         {(
           [
-            { to: '/', label: 'Home' },
+            { to: '/', label: 'Today' },
             { to: '/plan', label: 'Plan' },
-            { to: '/focus', label: 'Focus' },
             { to: '/quests', label: 'North Stars' },
-            { to: '/overview', label: 'Overview' },
             { to: '/review', label: 'Review' },
           ] as const
         ).map(item => (
@@ -624,7 +639,12 @@ export function WorkspaceHeader() {
             key={item.to}
             variant="ghost"
             asChild
-            className={pathname === item.to ? 'view-tab selected' : 'view-tab'}
+            className={
+              // Full focus mode is part of Today, so Today stays highlighted there.
+              pathname === item.to || (item.to === '/' && isFocusView)
+                ? 'view-tab selected'
+                : 'view-tab'
+            }
           >
             <Link to={item.to}>{item.label}</Link>
           </Button>
@@ -1481,7 +1501,6 @@ export function TaskCard({
                   toggleTimer(task.id);
                 } else {
                   startTimer(task.id);
-                  navigate({ to: '/focus' });
                 }
               }}
             >
@@ -1601,7 +1620,6 @@ export function FocusPod({ full = false }: { full?: boolean }) {
                     toggleTimer(active.id);
                   } else {
                     startTimer(active.id);
-                    if (!full) navigate({ to: '/focus' });
                   }
                 }}
               >
@@ -2408,7 +2426,21 @@ export function PlanView() {
 
 export function FocusView() {
   const { tasks, activeId, todayISO, running } = useQuest();
+  const navigate = useNavigate();
   const next = upNext(tasks, activeId, todayISO);
+
+  // Esc leaves full focus mode (unless a dialog or a text field has the key).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      void navigate({ to: '/' });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate]);
   const upNextClasses = running
     ? 'up-next zen-upnext-running opacity-0 hover:opacity-100 transition-opacity duration-300'
     : 'up-next zen-upnext-paused opacity-60 hover:opacity-100 transition-opacity duration-300';
@@ -2420,6 +2452,11 @@ export function FocusView() {
     <main className="focus-page focus-zen-page">
       <div className={headingClasses}>
         <h1>Focus</h1>
+        <Button variant="ghost" size="sm" asChild className="focus-exit-link">
+          <Link to="/" aria-label="Back to Today (Esc)">
+            <ArrowLeft /> Back to Today <kbd>Esc</kbd>
+          </Link>
+        </Button>
       </div>
       <FocusPod full />
       {next.length > 0 && (

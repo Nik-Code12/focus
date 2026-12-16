@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useQuest } from '@/components/quest-state';
 import { QuestBadge, WorkspaceFooter } from '@/components/quest-workspace';
+import { OverviewView } from '@/components/OverviewView';
 import { WeeklyReviewView } from '@/components/WeeklyReviewView';
 import {
   addDaysISO,
@@ -32,6 +33,15 @@ import {
 import { formatHoursMinutes, safePercent } from '@/lib/analytics';
 
 export type ReviewTab = 'today' | 'history' | 'weekly';
+
+/** How each Review tab is named in the address, e.g. `/review?tab=week`. */
+export const REVIEW_TAB_PARAMS = { today: 'closeout', weekly: 'week', history: 'history' } as const;
+export type ReviewTabParam = (typeof REVIEW_TAB_PARAMS)[ReviewTab];
+
+export function reviewTabFromParam(param: unknown): ReviewTab | undefined {
+  const entry = Object.entries(REVIEW_TAB_PARAMS).find(([, p]) => p === param);
+  return entry ? (entry[0] as ReviewTab) : undefined;
+}
 
 const RATINGS_10 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 const MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
@@ -782,7 +792,7 @@ function ReviewHistoryTab() {
         <History aria-hidden="true" />
         <h2>No saved daily reviews yet</h2>
         <p>
-          Complete your first 90-second closeout in the <b>Today</b> tab — your scorecards,
+          Complete your first 90-second closeout in the <b>Closeout</b> tab — your scorecards,
           ratings, and + / − notes will appear here over time.
         </p>
       </section>
@@ -1030,8 +1040,25 @@ function ReviewHistoryTab() {
   );
 }
 
-export function ReviewView({ initialTab = 'today' }: { initialTab?: ReviewTab }) {
-  const [tab, setTab] = useState<ReviewTab>(initialTab);
+/**
+ * Daily closeout, weekly review and history. With `tab` + `onTabChange` the open tab is
+ * controlled by the page address; otherwise it starts at `initialTab` and is kept locally.
+ */
+export function ReviewView({
+  initialTab = 'today',
+  tab: controlledTab,
+  onTabChange,
+}: {
+  initialTab?: ReviewTab;
+  tab?: ReviewTab;
+  onTabChange?: (tab: ReviewTab) => void;
+}) {
+  const [localTab, setLocalTab] = useState<ReviewTab>(initialTab);
+  const tab = controlledTab ?? localTab;
+  const setTab = (next: ReviewTab) => {
+    setLocalTab(next);
+    onTabChange?.(next);
+  };
   const { dailyReviews } = useQuest();
   const savedCount = Object.keys(dailyReviews).length;
 
@@ -1046,7 +1073,7 @@ export function ReviewView({ initialTab = 'today' }: { initialTab?: ReviewTab })
             {tab === 'today'
               ? 'Judge today honestly and put tomorrow on rails in 90 seconds'
               : tab === 'history'
-                ? 'Every saved closeout, scorecard, and reflection'
+                ? 'Focus totals, every saved closeout, scorecard, and reflection'
                 : 'How much of the week moved your North Stars forward'}
           </p>
         </div>
@@ -1059,7 +1086,7 @@ export function ReviewView({ initialTab = 'today' }: { initialTab?: ReviewTab })
             className={tab === 'today' ? 'active' : ''}
             onClick={() => setTab('today')}
           >
-            Today
+            Closeout
           </button>
           <button
             type="button"
@@ -1078,13 +1105,18 @@ export function ReviewView({ initialTab = 'today' }: { initialTab?: ReviewTab })
             onClick={() => setTab('weekly')}
           >
             <CalendarDays className="inline w-3.5 h-3.5 mr-1 align-[-2px]" aria-hidden="true" />
-            Weekly
+            Week
           </button>
         </div>
       </div>
 
       {tab === 'today' && <DailyCloseoutTab />}
-      {tab === 'history' && <ReviewHistoryTab />}
+      {tab === 'history' && (
+        <>
+          <OverviewView embedded />
+          <ReviewHistoryTab />
+        </>
+      )}
       {tab === 'weekly' && <WeeklyReviewView embedded />}
 
       {tab !== 'weekly' && <WorkspaceFooter />}

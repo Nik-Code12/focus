@@ -98,8 +98,8 @@ export function QuickRankDialog({
     const winnerId = session.orderedIds[0];
     onOpenChange(false);
     if (startWinner && winnerId) {
+      // Starts #1 in Today's Focus Pod; full focus mode is opt-in.
       startTimer(winnerId);
-      navigate({ to: '/focus' });
     }
   };
 

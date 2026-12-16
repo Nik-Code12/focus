@@ -75,7 +75,7 @@ describe('Focus workspace views', () => {
     }
   });
 
-  it('renders Focus brand logo, hides unstarted card time pills, jumps to Focus on Play, and logs hours only on Complete', async () => {
+  it('renders Focus brand logo, hides unstarted card time pills, starts on Play without leaving Today, and logs hours only on Complete', async () => {
     const todayISO = appToday();
 
     const { router } = renderAt('/');
@@ -93,12 +93,18 @@ describe('Focus workspace views', () => {
       .closest('article')!;
     expect(within(designCard).queryByText('00:00')).not.toBeInTheDocument();
 
-    // Clicking Play on a task card starts timer and auto-jumps to /focus in Zen running state
+    // Clicking Play on a task card starts the timer and stays on Today (full focus mode is opt-in)
     fireEvent.click(within(designCard).getByRole('button', { name: 'Start Outline the next milestone' }));
+    expect(await screen.findByRole('button', { name: 'Pause focus timer' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
 
+    // Entering full focus mode is an explicit step
+    fireEvent.click(screen.getByRole('link', { name: /Enter full focus mode/ }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/focus');
     });
+    // Today stays the highlighted tab in focus mode
+    expect(screen.getByRole('link', { name: 'Today' }).className).toContain('selected');
 
     // In Focus view while running: top nav and UP NEXT have hover-to-reveal zen classes
     const header = document.querySelector('header.workspace-nav')!;
@@ -110,16 +116,21 @@ describe('Focus workspace views', () => {
     const completeBtn = screen.getByRole('button', { name: 'Complete Outline the next milestone' });
     expect(completeBtn).toBeInTheDocument();
 
-    // Pause, go back to Home, and verify clicking Play inside the Home Single-Task Focus Pod also jumps to /focus
+    // Pause, then Esc leaves focus mode for Today; Play in Today's pod resumes in place
     fireEvent.click(screen.getByRole('button', { name: 'Pause focus timer' }));
-    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Start focus timer' }));
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/focus');
-    });
+    expect(await screen.findByRole('button', { name: 'Pause focus timer' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
+
+    // The header shows the four tabs
+    const tabs = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+      .getAllByRole('link')
+      .map(link => link.textContent);
+    expect(tabs).toEqual(['Today', 'Plan', 'North Stars', 'Review']);
   });
 
   it('reorders tasks via drag-and-drop on Home and moves tasks across days and weeks in Plan', async () => {
@@ -265,7 +276,7 @@ describe('Focus workspace views', () => {
     expect(createdTask.elapsedSeconds).toBe(0);
     expect(createdTask.done).toBe(true);
 
-    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Today' }));
     await waitFor(() => {
       expect(screen.getByText('Study kanji')).toBeInTheDocument();
     });
@@ -544,7 +555,7 @@ describe('Focus workspace views', () => {
     expect(saved.tasks).toHaveLength(5);
 
     // HomeView FLOOR / DONE section is expanded by default and collapsible on click
-    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Today' }));
     const floorToggle = await screen.findByRole('button', { name: /FLOOR \/ DONE/i });
     expect(floorToggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Today completed win')).toBeInTheDocument();
@@ -686,7 +697,7 @@ describe('Focus workspace views', () => {
     });
 
     // Last chosen North Star ("North Star 3") carries over to HomeView's 3-dot picker
-    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Today' }));
     const homeGroup = await screen.findByRole('radiogroup', { name: 'North Star for new task' });
     expect(
       within(homeGroup).getByRole('radio', { name: /North Star 3/i }),
@@ -950,7 +961,7 @@ describe('Focus workspace views', () => {
     expect(screen.getByText('Day full · 5/5')).toBeInTheDocument();
 
     // Return to Home and 1-click checkoff logs 30m -> updates Home WorkTracker to 0.5h today
-    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Today' }));
     const homeRoutines = await screen.findByRole('region', { name: 'Fixed recurring tasks' });
     fireEvent.click(
       within(homeRoutines).getByRole('button', {
@@ -977,17 +988,22 @@ describe('Focus workspace views', () => {
       expect(document.querySelector('.today-hours')!).toHaveTextContent('0.8h');
     });
 
-    // Overview (defaults to Today) reflects the 45m rough time under North Star 3
-    fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
-    const focusTodayCard = (await screen.findByText('Focus hours · today')).closest('section')!;
+    // Review > History opens with the focus totals (formerly Overview); its Today range
+    // reflects the 45m rough time under North Star 3
+    fireEvent.click(screen.getByRole('link', { name: 'Review' }));
+    fireEvent.click(await screen.findByRole('tab', { name: /History/ }));
+    const totals = await screen.findByRole('region', { name: 'Focus totals' });
+    expect(within(totals).getByRole('button', { name: 'All time' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(totals).getByRole('button', { name: 'Today' }));
+    const focusTodayCard = within(totals).getByText('Focus hours · today').closest('section')!;
     expect(focusTodayCard).toHaveTextContent('45m');
-    const learnCard = screen
+    const learnCard = within(totals)
       .getByRole('heading', { level: 3, name: 'North Star 3' })
       .closest('button')!;
     expect(learnCard).toHaveTextContent('45m');
 
-    // Weekly Review reflects the recurring task tagged with "recurring" in today's detail drawer
-    fireEvent.click(screen.getByRole('link', { name: 'Review' }));
+    // The Week tab reflects the recurring task tagged with "recurring" in today's detail drawer
+    fireEvent.click(screen.getByRole('tab', { name: /Week/ }));
     const todayWeekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(new Date());
     const todayBarBtn = await screen.findByRole('button', {
       name: `Inspect completed work on ${todayWeekday}`,

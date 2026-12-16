@@ -42,10 +42,14 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-export function OverviewView() {
+/**
+ * Focus totals per North Star for today, this week or all time. `embedded` shows it as a
+ * section at the top of Review's History tab (opening on All time) instead of a page.
+ */
+export function OverviewView({ embedded = false }: { embedded?: boolean }) {
   const { tasks, routines, quests, activeQuests, todayISO } = useQuest();
   const navigate = useNavigate();
-  const [range, setRange] = useState<Range>('today');
+  const [range, setRange] = useState<Range>(embedded ? 'all' : 'today');
 
   const activeRange = RANGE_OPTIONS.find(o => o.id === range) ?? RANGE_OPTIONS[0]!;
   const currentWeekStart = useMemo(() => getWeekStartISO(todayISO), [todayISO]);
@@ -99,12 +103,14 @@ export function OverviewView() {
     );
   };
 
+  const Wrapper = embedded ? 'section' : 'main';
   return (
-    <main className="main-content analytics">
-      <div className="page-heading">
-        <div>
-          <h1>Overview</h1>
-        </div>
+    <Wrapper
+      className={embedded ? 'analytics review-insights' : 'main-content analytics'}
+      aria-label={embedded ? 'Focus totals' : undefined}
+    >
+      <div className={embedded ? 'review-insights-heading' : 'page-heading'}>
+        <div>{embedded ? <h2>Focus totals</h2> : <h1>Overview</h1>}</div>
         <div className="range-toggle" role="group" aria-label="Timeframe">
           {RANGE_OPTIONS.map(option => (
             <button
@@ -182,6 +188,6 @@ export function OverviewView() {
           );
         })}
       </div>
-    </main>
+    </Wrapper>
   );
 }
