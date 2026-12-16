@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  addDaysISO,
   canScheduleOpenTaskOnDate,
   computeDayScorecard,
   DEFAULT_DAILY_FLOOR_GOAL,
@@ -7,6 +8,7 @@ import {
   dayStartHourOf,
   focusDayISO,
   formatDurationHM,
+  formatShortDateLabel,
   getWeekDaysISO,
   hoursFor,
   isDayWon,
@@ -26,6 +28,8 @@ import {
 } from '@/lib/quest-model';
 import {
   actions,
+  canUndoTaskChange,
+  captureTaskUndo,
   loadData,
   parseAndNormalizeData,
   saveData,
@@ -35,7 +39,33 @@ import {
   setDiskWritesEnabled,
   syncWithDiskOnStartup,
   type DiskSyncResult,
+  type TaskUndo,
 } from '@/lib/store';
+
+/** A button on the action toast. `undo` also answers Ctrl+Z while the toast is up. */
+export type ActionToastAction = { label: string; run: () => void; shortcut?: string; undo?: boolean };
+/** A short message at the bottom of the screen with up to two buttons (Next task, Undo...). */
+export type ActionToast = { id: number; message: string; detail?: string; actions: ActionToastAction[] };
+
+/** "Today", "Tomorrow", "Backlog" or a short date, for "Moved to ..." messages. */
+function dayLabel(dateISO: string | null, todayISO: string): string {
+  if (dateISO === null) return 'Backlog';
+  if (dateISO === todayISO) return 'Today';
+  if (dateISO === addDaysISO(todayISO, 1)) return 'Tomorrow';
+  return formatShortDateLabel(dateISO);
+}
+
+/**
+ * The task to do after finishing `done` on Today: the one now in the Focus Pod, else the first
+ * open task left on Today.
+ */
+function nextTodayTask(data: QuestData, done: Task, todayISO: string): Task | undefined {
+  if (done.scheduledDate !== todayISO) return undefined;
+  const open = (t: Task | undefined): t is Task =>
+    !!t && !t.done && t.id !== done.id && t.scheduledDate === todayISO;
+  const inPod = data.tasks.find(t => t.id === data.activeTimer.taskId);
+  return open(inPod) ? inPod : data.tasks.find(open);
+}
 
 /**
  * pending: reading the disk copy · ready: disk is the source of truth and receives writes ·
@@ -114,6 +144,8 @@ function useQuestState() {
   const [rankDialogOpen, setRankDialogOpen] = useState(false);
   const [lastSelectedQuestId, setLastSelectedQuestId] = useState('');
   const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
+  const [actionToast, setActionToast] = useState<ActionToast | null>(null);
+  const actionToastSeqRef = useRef(0);
   const [dayWonBannerDismissedFor, setDayWonBannerDismissedFor] = useState<string | null>(null);
   // Kept here rather than in the Focus Pod so it survives switching pages.
   const [sprintTarget, setSprintTarget] = useState<SprintTarget | null>(null);
@@ -145,6 +177,14 @@ function useQuestState() {
         rewardTimerRef.current = null;
       }, durationMs);
     }
+  }, []);
+
+  const showActionToast = useCallback((toast: Omit<ActionToast, 'id'>) => {
+    actionToastSeqRef.current += 1;
+    setActionToast({ ...toast, id: actionToastSeqRef.current });
+  }, []);
+  const dismissActionToast = useCallback((id: number) => {
+    setActionToast(curr => (curr?.id === id ? null : curr));
   }, []);
 
   useSprintAlert(
@@ -273,6 +313,50 @@ function useQuestState() {
     });
   }, []);
 
+  /** Put a task back as it was; says so when its day has filled up since. */
+  const undoTaskChange = (undo: TaskUndo) => {
+    if (!canUndoTaskChange(dataRef.current, undo)) {
+      showActionToast({
+        message: `Can't undo: ${dayLabel(undo.before.scheduledDate, todayRef.current)} is full`,
+        detail: undo.before.title,
+        actions: [],
+      });
+      return;
+    }
+    apply(d => actions.undoTaskChange(d, undo));
+  };
+  const undoButton = (undo: TaskUndo): ActionToastAction => ({
+    label: 'Undo',
+    run: () => undoTaskChange(undo),
+    undo: true,
+  });
+
+  /** Apply a move and, when it changed the task's day, offer to undo it. */
+  const moveWithUndo = (id: string, fn: (d: QuestData, at: number) => QuestData) => {
+    const before = dataRef.current;
+    const after = fn(before, Date.now());
+    apply(fn);
+    const was = before.tasks.find(t => t.id === id);
+    const now = after.tasks.find(t => t.id === id);
+    if (!was || !now || was.scheduledDate === now.scheduledDate) return;
+    const undo = captureTaskUndo(before, after, id);
+    if (!undo) return;
+    showActionToast({
+      message: `Moved to ${dayLabel(now.scheduledDate, todayRef.current)}`,
+      detail: was.title,
+      actions: [undoButton(undo)],
+    });
+  };
+
+  const deleteTask = (id: string) => {
+    const before = dataRef.current;
+    const after = actions.deleteTask(before, id);
+    apply(d => actions.deleteTask(d, id));
+    const undo = captureTaskUndo(before, after, id);
+    if (!undo || after === before) return;
+    showActionToast({ message: 'Task deleted', detail: undo.before.title, actions: [undoButton(undo)] });
+  };
+
   const weekDays = useMemo(() => getWeekDaysISO(todayISO, 0), [todayISO]);
   const questOf = (id: string) => data.quests.find(q => q.id === id);
   const routines = data.routines ?? [];
@@ -365,6 +449,31 @@ function useQuestState() {
 
   const complete = (id: string, origin?: { x?: number; y?: number }) => {
     const at = Date.now();
+    const before = dataRef.current;
+    const finished = before.tasks.find(t => t.id === id);
+    if (finished && !finished.done) {
+      const after = actions.complete(before, id, at);
+      const undo = captureTaskUndo(before, after, id);
+      if (undo && after !== before) {
+        const upNext = nextTodayTask(after, finished, todayRef.current);
+        showActionToast(
+          upNext
+            ? {
+                message: `Next: ${upNext.title}`,
+                detail: `Done: ${finished.title}`,
+                actions: [
+                  {
+                    label: 'Start',
+                    run: () => apply((d, t) => actions.startTimer(d, upNext.id, t)),
+                    ...(after.activeTimer.taskId === upNext.id ? { shortcut: 'Space' } : {}),
+                  },
+                  undoButton(undo),
+                ],
+              }
+            : { message: 'Task completed', detail: finished.title, actions: [undoButton(undo)] },
+        );
+      }
+    }
     record(d => actions.complete(d, id, at));
     setNow(coarseClock(at));
     setData(d => {
@@ -418,6 +527,17 @@ function useQuestState() {
 
   const toggleChecklistItem = (taskId: string, itemId: string, origin?: { x?: number; y?: number }) => {
     const at = Date.now();
+    // Ticking the last open step: offer to complete the task itself.
+    const owner = dataRef.current.tasks.find(t => t.id === taskId);
+    const steps = owner?.checklist ?? [];
+    const ticked = steps.find(i => i.id === itemId);
+    if (owner && !owner.done && ticked && !ticked.done && steps.every(i => i.done || i.id === itemId)) {
+      showActionToast({
+        message: 'All steps done',
+        detail: owner.title,
+        actions: [{ label: 'Complete task', run: () => complete(taskId) }],
+      });
+    }
     record(d => actions.toggleChecklistItem(d, taskId, itemId));
     setNow(coarseClock(at));
     setData(d => {
@@ -502,6 +622,8 @@ function useQuestState() {
     dismissDayWonBanner: () => setDayWonBannerDismissedFor(todayISO),
     rewardEvent,
     dismissReward: () => setRewardEvent(null),
+    actionToast,
+    dismissActionToast,
     /** The sprint target for the task in the Focus Pod (null when Open or set for another task). */
     sprint: sprintTarget && sprintTarget.taskId === data.activeTimer.taskId ? sprintTarget : null,
     setSprint: setSprintTarget,
@@ -550,7 +672,7 @@ function useQuestState() {
       position: 'before' | 'after',
       promoteTopIfPaused = false,
     ) =>
-      apply(d =>
+      moveWithUndo(draggedId, d =>
         actions.moveTaskToTarget(
           d,
           draggedId,
@@ -565,18 +687,18 @@ function useQuestState() {
       scheduledDate: string | null,
       promoteTopIfPaused = false,
     ) =>
-      apply(d =>
+      moveWithUndo(draggedId, d =>
         actions.moveTaskToDate(d, draggedId, scheduledDate, todayRef.current, promoteTopIfPaused),
       ),
     carryOverUnfinished: (taskId: string, scheduledDate: string | null) =>
-      apply(d => actions.carryOverUnfinished(d, taskId, scheduledDate, todayRef.current)),
+      moveWithUndo(taskId, d => actions.carryOverUnfinished(d, taskId, scheduledDate, todayRef.current)),
     shiftTaskWeek: (draggedId: string, deltaDays: number) =>
-      apply(d => actions.shiftTaskWeek(d, draggedId, deltaDays, todayRef.current)),
+      moveWithUndo(draggedId, d => actions.shiftTaskWeek(d, draggedId, deltaDays, todayRef.current)),
     applyTodayRanking: (orderedIds: string[], rankedIds: string[], deferredIds: string[]) =>
       apply((d, at) =>
         actions.applyTodayRanking(d, orderedIds, rankedIds, deferredIds, todayRef.current, at),
       ),
-    deleteTask: (id: string) => apply(d => actions.deleteTask(d, id)),
+    deleteTask,
     addQuest: (name: string, color: QuestColor, why?: string) =>
       apply(d => actions.addQuest(d, { id: crypto.randomUUID(), name, color, why })),
     updateQuest: (id: string, patch: Parameters<typeof actions.updateQuest>[2]) =>

@@ -61,8 +61,21 @@ export function TaskChecklist({
   task: Task;
   mode?: 'card' | 'focus';
 }) {
-  const { addChecklistItem, toggleChecklistItem, removeChecklistItem, questOf } = useQuest();
+  const { addChecklistItem, toggleChecklistItem, removeChecklistItem, renameChecklistItem, questOf } =
+    useQuest();
   const [draft, setDraft] = useState('');
+  // The step being renamed (double-click its title) and the text typed so far.
+  const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
+
+  const finishRename = () => {
+    if (!editing) return;
+    const item = items.find(i => i.id === editing.id);
+    // An emptied title removes the step, as the store does for any blank rename.
+    if (item && editing.title.trim() !== item.title) {
+      renameChecklistItem(task.id, editing.id, editing.title);
+    }
+    setEditing(null);
+  };
   const items = task.checklist ?? [];
   const quest = questOf(task.questId);
   const { done, total } = checklistProgress(task);
@@ -110,7 +123,37 @@ export function TaskChecklist({
               >
                 <Check />
               </button>
-              <span className="checklist-item-title">{item.title}</span>
+              {editing?.id === item.id ? (
+                <input
+                  type="text"
+                  className="checklist-item-edit"
+                  value={editing.title}
+                  aria-label={`Rename sub-step ${item.title}`}
+                  autoFocus
+                  onChange={e => setEditing({ id: item.id, title: e.target.value })}
+                  onBlur={finishRename}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      finishRename();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setEditing(null);
+                    }
+                  }}
+                />
+              ) : (
+                <span
+                  className="checklist-item-title"
+                  title={task.done ? undefined : 'Double-click to rename'}
+                  onDoubleClick={
+                    task.done ? undefined : () => setEditing({ id: item.id, title: item.title })
+                  }
+                >
+                  {item.title}
+                </span>
+              )}
               {!task.done && (
                 <button
                   type="button"

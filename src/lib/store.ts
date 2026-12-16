@@ -645,6 +645,37 @@ function maybePromoteTopTodayTask(
   return topToday ? { taskId: topToday.id, startedAtTimestamp: null } : activeTimer;
 }
 
+/** What it takes to put one task back the way it was before a delete, completion or move. */
+export type TaskUndo = {
+  before: Task;
+  index: number;
+  dayWonOn: { before: string | undefined; after: string | undefined };
+  activeTimer: { before: ActiveTimer; after: ActiveTimer };
+};
+
+/** Record task `id` as it is in `before`, for undoing the change that produced `after`. */
+export function captureTaskUndo(before: QuestData, after: QuestData, id: string): TaskUndo | null {
+  const index = before.tasks.findIndex(t => t.id === id);
+  const task = before.tasks[index];
+  if (!task) return null;
+  return {
+    before: task,
+    index,
+    dayWonOn: { before: before.dayWonOn, after: after.dayWonOn },
+    activeTimer: { before: before.activeTimer, after: after.activeTimer },
+  };
+}
+
+/** Whether `undoTaskChange` can put the task back (an open task must fit under the day's cap). */
+export function canUndoTaskChange(data: QuestData, undo: TaskUndo): boolean {
+  const { before } = undo;
+  return before.done || canScheduleOpenTaskOnDate(data.tasks, before.scheduledDate, before.id);
+}
+
+function sameTimer(a: ActiveTimer, b: ActiveTimer): boolean {
+  return a.taskId === b.taskId && a.startedAtTimestamp === b.startedAtTimestamp;
+}
+
 export const actions = {
   rolloverTasks(data: QuestData, todayISO: string): QuestData {
     return rolloverTasks(data, todayISO);
@@ -975,6 +1006,43 @@ export const actions = {
         t.id === draggedId ? { ...preserveTimeByDate(t), scheduledDate: nextDate } : t,
       ),
     };
+  },
+
+  /**
+   * Put a task back as it was before a delete, completion or move: same fields, same place
+   * in the list. The timer and the day-won mark go back too, but only if nothing changed
+   * them since; focus time logged in between is kept.
+   */
+  undoTaskChange(data: QuestData, undo: TaskUndo): QuestData {
+    if (!canUndoTaskChange(data, undo)) return data;
+    const current = data.tasks.find(t => t.id === undo.before.id);
+    const restoreTimer = sameTimer(data.activeTimer, undo.activeTimer.after);
+    let restored: Task = undo.before;
+    // With the timer left as it is now, the session committed by the change stays on the task.
+    if (current && !restoreTimer) {
+      const { timeByDate: _old, ...rest } = undo.before;
+      restored = {
+        ...rest,
+        elapsedSeconds: current.elapsedSeconds,
+        ...(current.timeByDate ? { timeByDate: current.timeByDate } : {}),
+      };
+    }
+    const others = data.tasks.filter(t => t.id !== undo.before.id);
+    const index = Math.min(undo.index, others.length);
+    let next: QuestData = {
+      ...data,
+      tasks: [...others.slice(0, index), restored, ...others.slice(index)],
+      activeTimer: restoreTimer ? undo.activeTimer.before : data.activeTimer,
+    };
+    if (data.dayWonOn === undo.dayWonOn.after && undo.dayWonOn.after !== undo.dayWonOn.before) {
+      if (undo.dayWonOn.before === undefined) {
+        const { dayWonOn: _won, ...rest } = next;
+        next = rest;
+      } else {
+        next = { ...next, dayWonOn: undo.dayWonOn.before };
+      }
+    }
+    return next;
   },
 
   deleteTask(data: QuestData, id: string): QuestData {
