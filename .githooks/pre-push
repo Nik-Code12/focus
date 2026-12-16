@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a push that would publish personal data: see scripts/check-private-terms.mjs.
+# Enabled per clone with:  git config core.hooksPath .githooks
+exec node scripts/check-private-terms.mjs --pre-push

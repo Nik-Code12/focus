@@ -92,6 +92,16 @@ If you're on Windows and want a quick desktop launcher after running `npm instal
 - Older versions kept the data in the repo's `data/` folder. The desktop app moves it on first start (the old file is kept as `data/focus-data.moved-<date>.json`); `data/` is ignored by `.gitignore`, so personal tasks and reflections are never accidentally committed.
 - When running purely as a static web app without the local `/api/data` server, Focus automatically falls back to browser `localStorage`.
 
+### Privacy check before pushing (for contributors)
+
+If you push a fork of Focus that you also use day to day, an optional Git hook can stop your own North Star names, task titles or other personal terms from being published by accident:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Before each push, `scripts/check-private-terms.mjs` checks the pushed files, every new change, and the commit messages and author lines. It reads your North Star names and task titles straight from your Focus data file. It also reads any extra terms from `~/.config/focus/private-terms.txt`: one per line, or `data: <path>` to read names from another data file. These terms never go into the repository. It also refuses app data files such as `data/*.json`. Run it by hand with `node scripts/check-private-terms.mjs` (unpushed commits) or `--all` (the whole history).
+
 ---
 
 ## Available Scripts

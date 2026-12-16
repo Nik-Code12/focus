@@ -1,0 +1,11 @@
+# Keep every text file with LF line endings, in the repository and in the working copy,
+# so Git on Windows (core.autocrlf) doesn't convert them or warn "LF will be replaced by CRLF".
+* text=auto eol=lf
+
+# Windows batch files need CRLF to run reliably.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Images and icons are never text.
+*.ico binary
+*.png binary
