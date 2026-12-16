@@ -20,7 +20,7 @@ import {
   type QuestData,
   type Task,
 } from '@/lib/quest-model';
-import { actions, rolloverTasks, STORAGE_KEY } from '@/lib/store';
+import { actions, captureTaskUndo, rolloverTasks, STORAGE_KEY } from '@/lib/store';
 
 const DAY = '2026-12-15';
 const NEXT = '2026-12-16';
@@ -78,11 +78,52 @@ describe('carrying unfinished tasks over in the closeout', () => {
     expect(card(rolled)).toMatchObject({ plannedCount: 2, completedCount: 1 });
   });
 
-  it('leaves plain replanning (drag, ranking duel) free', () => {
-    const dragged = actions.moveTaskToDate(day(), 'open', NEXT, DAY);
-    expect(dragged.tasks.find(t => t.id === 'open')?.missedOn).toBeUndefined();
-    const ranked = actions.applyTodayRanking(day(), [], [], ['open'], DAY, Date.now());
-    expect(ranked.tasks.find(t => t.id === 'open')?.missedOn).toBeUndefined();
+  it('counts every other way of moving an unfinished task off Today as missed too', () => {
+    const at = new Date(2026, 11, 15, 10).getTime();
+    const later = baseData([...day().tasks, task('later', 'Later', NEXT)]);
+    const moves: Array<[string, QuestData]> = [
+      ['menu / Plan day drop', actions.moveTaskToDate(day(), 'open', NEXT, DAY)],
+      ['to the Backlog', actions.moveTaskToDate(day(), 'open', null, DAY)],
+      ['Plan drag onto a task', actions.moveTaskToTarget(later, 'open', 'later', 'before', DAY)],
+      ['week arrow', actions.shiftTaskWeek(day(), 'open', 7, DAY)],
+      ['edit popover day', actions.updateTask(day(), 'open', { scheduledDate: NEXT }, at)],
+      ['ranking duel defer', actions.applyTodayRanking(day(), [], [], ['open'], DAY, at)],
+    ];
+    for (const [how, moved] of moves) {
+      const open = moved.tasks.find(t => t.id === 'open');
+      expect(open?.scheduledDate, how).not.toBe(DAY);
+      expect(open?.missedOn, how).toEqual([DAY]);
+      expect(card(moved), how).toMatchObject({ plannedCount: 2, completedCount: 1 });
+      expect(isDayWon(moved.tasks, DAY), how).toBe(false);
+    }
+  });
+
+  it('does not mark tasks that are done, not on Today, or staying on Today', () => {
+    const at = new Date(2026, 11, 15, 10).getTime();
+    const d = baseData([
+      ...day().tasks,
+      task('later', 'Later', NEXT),
+      task('next-week', 'Next week', addDaysISO(NEXT, 7)),
+    ]);
+    const missed = (x: QuestData) => x.tasks.filter(t => t.missedOn).map(t => t.id);
+    expect(missed(actions.moveTaskToDate(d, 'done', NEXT, DAY))).toEqual([]);
+    expect(missed(actions.moveTaskToDate(d, 'later', null, DAY))).toEqual([]);
+    expect(missed(actions.shiftTaskWeek(d, 'next-week', -7, DAY))).toEqual([]);
+    expect(missed(actions.moveTaskToTarget(d, 'later', 'open', 'after', DAY))).toEqual([]);
+    expect(missed(actions.updateTask(d, 'open', { title: 'Renamed' }, at))).toEqual([]);
+  });
+
+  it('wins the day again once the moved task is undone or finished today', () => {
+    const moved = actions.moveTaskToDate(day(), 'open', NEXT, DAY);
+    const undo = captureTaskUndo(day(), moved, 'open');
+    expect(undo).not.toBeNull();
+    const restored = actions.undoTaskChange(moved, undo!);
+    expect(restored.tasks.find(t => t.id === 'open')?.missedOn).toBeUndefined();
+    const doneToday = actions.complete(restored, 'open', new Date(2026, 11, 15, 11).getTime());
+    expect(isDayWon(doneToday.tasks, DAY)).toBe(true);
+    // Finished today even though it was moved away first: the mark no longer counts
+    const doneAfterMove = actions.complete(moved, 'open', new Date(2026, 11, 15, 11).getTime());
+    expect(isDayWon(doneAfterMove.tasks, DAY)).toBe(true);
   });
 
   it('ignores tasks that are done or not on today', () => {

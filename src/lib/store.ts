@@ -339,6 +339,20 @@ function preserveTimeByDate(task: Task): Task {
   return Object.keys(existing).length > 0 ? { ...task, timeByDate: existing } : task;
 }
 
+/**
+ * An unfinished task moved off `todayISO` (to a later day, an earlier one or the Backlog)
+ * still counts as planned-but-missed for today, so moving it can't win the day or lift
+ * the score. Undo puts the task back as it was, mark included.
+ */
+function markMissedIfMovedOffToday(before: Task, after: Task, todayISO: string): Task {
+  return !before.done &&
+    !after.done &&
+    before.scheduledDate === todayISO &&
+    after.scheduledDate !== todayISO
+    ? markMissedOn(after, todayISO)
+    : after;
+}
+
 /** Roll incomplete tasks scheduled before `todayISO` into Today's queue without displacing already-ranked Today tasks. */
 export function rolloverTasks(data: QuestData, todayISO: string): QuestData {
   const rankedToday: Task[] = [];
@@ -827,7 +841,7 @@ export const actions = {
             delete merged.timeByDate;
           }
         }
-        return merged;
+        return markMissedIfMovedOffToday(x, merged, todayISO);
       }),
     };
   },
@@ -849,10 +863,11 @@ export const actions = {
     }
 
     const preservedDragged = preserveTimeByDate(dragged);
-    const moved: Task =
+    const placed: Task =
       target.scheduledDate === todayISO
         ? { ...preservedDragged, scheduledDate: target.scheduledDate, rankedOn: todayISO }
         : { ...preservedDragged, scheduledDate: target.scheduledDate };
+    const moved = markMissedIfMovedOffToday(dragged, placed, todayISO);
     const withoutDragged = data.tasks.filter(t => t.id !== draggedId);
     const targetIdx = withoutDragged.findIndex(t => t.id === targetId);
     if (targetIdx === -1) return data;
@@ -913,7 +928,9 @@ export const actions = {
       if (placedTodayIds.has(task.id)) continue;
       if (deferredSet.has(task.id) && !task.done) {
         const { rankedOn: _cleared, ...rest } = preserveTimeByDate(task);
-        otherTasks.push({ ...rest, scheduledDate: tomorrowISO });
+        otherTasks.push(
+          markMissedIfMovedOffToday(task, { ...rest, scheduledDate: tomorrowISO }, todayISO),
+        );
         continue;
       }
       if (!task.done && task.scheduledDate === todayISO) {
@@ -959,7 +976,11 @@ export const actions = {
       return data;
     }
 
-    const moved: Task = { ...preserveTimeByDate(dragged), scheduledDate };
+    const moved = markMissedIfMovedOffToday(
+      dragged,
+      { ...preserveTimeByDate(dragged), scheduledDate },
+      todayISO,
+    );
     const nextTasks = [...data.tasks.filter(t => t.id !== draggedId), moved];
 
     return {
@@ -972,6 +993,7 @@ export const actions = {
   /**
    * Closeout triage: move an unfinished task off Today (to another day or the Backlog) and
    * keep counting it as planned-but-missed for today, so the move can't inflate the score.
+   * `moveTaskToDate` marks it already; marking again here keeps the guarantee explicit.
    */
   carryOverUnfinished(
     data: QuestData,
@@ -1003,7 +1025,13 @@ export const actions = {
     return {
       ...data,
       tasks: data.tasks.map(t =>
-        t.id === draggedId ? { ...preserveTimeByDate(t), scheduledDate: nextDate } : t,
+        t.id === draggedId
+          ? markMissedIfMovedOffToday(
+              t,
+              { ...preserveTimeByDate(t), scheduledDate: nextDate },
+              todayISO,
+            )
+          : t,
       ),
     };
   },
