@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useQuest } from '@/components/quest-state';
-import { QuestBadge, WorkspaceFooter } from '@/components/quest-workspace';
+import { QuestBadge } from '@/components/quest-workspace';
 import { OverviewView } from '@/components/OverviewView';
 import { WeeklyReviewView } from '@/components/WeeklyReviewView';
 import {
@@ -1118,8 +1118,6 @@ export function ReviewView({
         </>
       )}
       {tab === 'weekly' && <WeeklyReviewView embedded />}
-
-      {tab !== 'weekly' && <WorkspaceFooter />}
     </main>
   );
 }

@@ -61,6 +61,7 @@ import {
   addDaysISO,
   checklistProgress,
   computeQuestEffortMetrics,
+  DEFAULT_DAY_START_HOUR,
   formatCompletedHours,
   formatCompletedSteps,
   formatEffortTooltip,
@@ -616,6 +617,9 @@ export function WorkspaceHeader() {
   // once after that makes the highlighted tab match the actual page.
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
   const isFocusView = pathname === '/focus';
+  // The palette opens with Ctrl+K, or Cmd+K on a Mac (known only once running in the browser).
+  const shortcutLabel =
+    hydrated && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K';
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -668,11 +672,8 @@ export function WorkspaceHeader() {
       <Button variant="ghost" className="search-trigger" onClick={() => setOpen(true)}>
         <Search />
         <span>Search or jump...</span>
-        <kbd>⌘ K</kbd>
+        <kbd>{shortcutLabel}</kbd>
       </Button>
-      <span className="profile-avatar" aria-hidden="true">
-        <Compass className="w-4 h-4" />
-      </span>
     </header>
   );
 
@@ -1901,6 +1902,7 @@ export function HomeView() {
     dayWonBannerDismissed,
     dismissDayWonBanner,
     dailyReviews,
+    settings,
   } = useQuest();
   const navigate = useNavigate();
   const firstMove = useFirstMoveToStart();
@@ -1910,7 +1912,10 @@ export function HomeView() {
   const { makeCardDragProps } = useTaskDragAndDrop({ promoteTopIfPaused: true });
 
   const todayLocked = Boolean(dailyReviews[todayISO]?.lockedAt);
-  const isEvening = typeof window !== 'undefined' && new Date().getHours() >= 18;
+  // Evening runs from 18:00 until the new day starts (4:00 by default), so working past
+  // midnight still counts as this evening.
+  const hour = new Date().getHours();
+  const isEvening = hour >= 18 || hour < (settings?.dayStartHour ?? DEFAULT_DAY_START_HOUR);
   const showEveningNudge = isEvening && !todayLocked;
   const showDayWonBanner = dayWon && !dayWonBannerDismissed && !todayLocked;
 
@@ -2104,7 +2109,6 @@ export function HomeView() {
         </aside>
       </div>
       <QuickRankDialog open={rankDialogOpen} onOpenChange={setRankDialogOpen} />
-      <WorkspaceFooter />
     </main>
   );
 }
@@ -2549,7 +2553,6 @@ export function PlanView() {
         routine={routineDialog.routine}
         onOpenChange={open => setRoutineDialog(d => ({ ...d, open }))}
       />
-      <WorkspaceFooter />
     </main>
   );
 }
@@ -2603,15 +2606,6 @@ export function FocusView() {
           </div>
         </section>
       )}
-      <div
-        className={
-          running
-            ? 'zen-footer-running opacity-0 hover:opacity-100 transition-opacity duration-300'
-            : 'zen-footer-paused opacity-60 hover:opacity-100 transition-opacity duration-300'
-        }
-      >
-        <WorkspaceFooter />
-      </div>
     </main>
   );
 }
@@ -2940,17 +2934,7 @@ export function QuestsView() {
         quest={dialog.quest}
         onOpenChange={open => setDialog(d => ({ ...d, open }))}
       />
-      <WorkspaceFooter />
     </main>
   );
 }
 
-export function WorkspaceFooter() {
-  return (
-    <footer className="workspace-footer">
-      <span>
-        <span className="mini-logo" /> Focus
-      </span>
-    </footer>
-  );
-}

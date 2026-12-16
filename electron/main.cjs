@@ -264,8 +264,9 @@ function showMainWindow() {
 function createCaptureWindow() {
   if (captureWindow && !captureWindow.isDestroyed()) return captureWindow;
   captureWindow = new BrowserWindow({
-    width: 560,
-    height: 162,
+    // The capture bar (540 x 142) plus the margins in quick-capture.html that hold its shadow.
+    width: 580,
+    height: 186,
     frame: false,
     transparent: true,
     resizable: false,

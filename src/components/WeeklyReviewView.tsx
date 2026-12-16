@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useQuest } from '@/components/quest-state';
-import { WorkspaceFooter } from '@/components/quest-workspace';
 import {
   addDaysISO,
   computeWeeklyReview,
@@ -685,7 +684,6 @@ export function WeeklyReviewView({ embedded = false }: { embedded?: boolean }) {
         </section>
       </TooltipProvider>
       </div>
-      <WorkspaceFooter />
     </Container>
   );
 }

@@ -27,12 +27,14 @@
         overflow: hidden;
         user-select: none;
       }
+      /* The margin leaves room for the whole shadow inside the transparent window
+         (main.cjs sizes the window to the shell plus these margins). */
       .shell {
-        margin: 10px;
+        margin: 16px 20px 28px;
         border-radius: 16px;
         background: var(--glass);
         border: 1px solid rgba(255, 255, 255, 0.92);
-        box-shadow: 0 18px 44px -10px rgba(24, 40, 72, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        box-shadow: 0 10px 26px -8px rgba(24, 40, 72, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.95);
         overflow: hidden;
       }
       .input-row {
@@ -88,7 +90,11 @@
         flex-wrap: nowrap;
         overflow: hidden;
       }
+      /* All three North Stars always show; long names shorten with "…". */
       .star-btn {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 168px;
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -111,6 +117,11 @@
         border-color: var(--c, var(--glacier));
         box-shadow: 0 1px 4px rgba(24, 40, 72, 0.08);
       }
+      .star-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
       .dot {
         width: 7px;
         height: 7px;
@@ -119,7 +130,8 @@
         flex: none;
       }
       .key-hint {
-        font-size: 9.5px;
+        flex: none;
+        font-size: 10px;
         opacity: 0.55;
         font-weight: 600;
       }
@@ -275,9 +287,10 @@
           btn.type = 'button';
           btn.className = 'star-btn' + (ns.id === selectedId ? ' selected' : '');
           btn.style.setProperty('--c', COLOR_MAP[ns.color] || 'var(--glacier)');
+          btn.title = ns.name;
           btn.innerHTML =
             '<span class="dot"></span>' +
-            '<span>' + escapeHtml(ns.name) + '</span>' +
+            '<span class="star-name">' + escapeHtml(ns.name) + '</span>' +
             '<span class="key-hint">' + (idx + 1) + '</span>';
           btn.addEventListener('click', () => {
             selectedId = ns.id;
