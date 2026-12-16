@@ -15,7 +15,11 @@ const DATA_FILE = "focus-data.json";
 const SIDE_FILES = ["desktop-settings.json", "quick-capture-pending.json"];
 const NOTE_FILE = "WHERE-IS-MY-DATA.txt";
 
-function defaultDataDir({ env = process.env, platform = process.platform, homedir = os.homedir() } = {}) {
+function defaultDataDir({
+  env = process.env,
+  platform = process.platform,
+  homedir = os.homedir(),
+} = {}) {
   let base;
   if (platform === "win32") base = env.APPDATA || path.join(homedir, "AppData", "Roaming");
   else if (platform === "darwin") base = path.join(homedir, "Library", "Application Support");
@@ -74,7 +78,8 @@ function prepareDataDir({ legacyDir, env, platform, homedir, now = new Date(), m
 
   try {
     fs.mkdirSync(path.join(dataDir, "backups"), { recursive: true });
-    for (const name of SIDE_FILES) copyIfMissing(path.join(legacyDir, name), path.join(dataDir, name));
+    for (const name of SIDE_FILES)
+      copyIfMissing(path.join(legacyDir, name), path.join(dataDir, name));
     const legacyBackups = path.join(legacyDir, "backups");
     if (fs.existsSync(legacyBackups)) {
       for (const name of fs.readdirSync(legacyBackups)) {

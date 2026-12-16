@@ -41,30 +41,30 @@ import {
   type WeekdayIndex,
   type WeeklyReviewEntry,
   type WeeklyReviewRating,
-} from '@/lib/quest-model';
+} from "@/lib/quest-model";
 
-export const STORAGE_KEY = 'focus-data-v5';
-const LEGACY_KEYS = ['quest-data-v2', 'quest-data-v3', 'quest-data-v4'];
+export const STORAGE_KEY = "focus-data-v5";
+const LEGACY_KEYS = ["quest-data-v2", "quest-data-v3", "quest-data-v4"];
 
 function normalizeQuest(raw: unknown): Quest | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== "object") return null;
   const q = raw as Partial<Quest>;
-  if (typeof q.id !== 'string' || !q.id) return null;
+  if (typeof q.id !== "string" || !q.id) return null;
   const color: QuestColor = questColors.includes(q.color as QuestColor)
     ? (q.color as QuestColor)
-    : 'glacier';
+    : "glacier";
   const historicalCompletedSteps =
-    typeof q.historicalCompletedSteps === 'number' &&
+    typeof q.historicalCompletedSteps === "number" &&
     Number.isFinite(q.historicalCompletedSteps) &&
     q.historicalCompletedSteps > 0
       ? Math.floor(q.historicalCompletedSteps)
       : undefined;
 
-  const why = typeof q.why === 'string' && q.why.trim() ? q.why.trim().slice(0, 140) : undefined;
+  const why = typeof q.why === "string" && q.why.trim() ? q.why.trim().slice(0, 140) : undefined;
 
   return {
     id: q.id,
-    name: String(q.name ?? ''),
+    name: String(q.name ?? ""),
     color,
     archived: Boolean(q.archived),
     ...(why ? { why } : {}),
@@ -76,12 +76,14 @@ function normalizeChecklist(raw: unknown): ChecklistItem[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const items: ChecklistItem[] = [];
   for (const entry of raw) {
-    if (!entry || typeof entry !== 'object') continue;
+    if (!entry || typeof entry !== "object") continue;
     const item = entry as Partial<ChecklistItem>;
-    const title = String(item.title ?? '').trim().slice(0, 200);
+    const title = String(item.title ?? "")
+      .trim()
+      .slice(0, 200);
     if (!title) continue;
     items.push({
-      id: typeof item.id === 'string' && item.id ? item.id : `step-${items.length}-${title.length}`,
+      id: typeof item.id === "string" && item.id ? item.id : `step-${items.length}-${title.length}`,
       title,
       done: Boolean(item.done),
     });
@@ -92,18 +94,18 @@ function normalizeChecklist(raw: unknown): ChecklistItem[] | undefined {
 function cleanChips(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((v): v is string => typeof v === 'string')
-    .map(v => v.trim().slice(0, 120))
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => v.trim().slice(0, 120))
     .filter(Boolean)
     .slice(0, 12);
 }
 
 function normalizeSnapshot(raw: unknown): DailyReviewSnapshot | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
+  if (!raw || typeof raw !== "object") return undefined;
   const s = raw as Partial<DailyReviewSnapshot>;
-  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
   const byNorthStar: Record<string, number> = {};
-  if (s.byNorthStar && typeof s.byNorthStar === 'object') {
+  if (s.byNorthStar && typeof s.byNorthStar === "object") {
     for (const [k, v] of Object.entries(s.byNorthStar)) {
       if (num(v) > 0) byNorthStar[k] = Math.floor(num(v));
     }
@@ -119,16 +121,20 @@ function normalizeSnapshot(raw: unknown): DailyReviewSnapshot | undefined {
 }
 
 function normalizeDailyReviews(raw: unknown): Record<string, DailyReviewEntry> | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const entries: Record<string, DailyReviewEntry> = {};
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isValidDateISO(key) || !val || typeof val !== 'object') continue;
+    if (!isValidDateISO(key) || !val || typeof val !== "object") continue;
     const item = val as Partial<DailyReviewEntry>;
     const rating =
-      typeof item.rating === 'number' && Number.isInteger(item.rating) && item.rating >= 1 && item.rating <= 10
+      typeof item.rating === "number" &&
+      Number.isInteger(item.rating) &&
+      item.rating >= 1 &&
+      item.rating <= 10
         ? item.rating
         : undefined;
-    const note = typeof item.note === 'string' && item.note.trim() ? item.note.slice(0, 500) : undefined;
+    const note =
+      typeof item.note === "string" && item.note.trim() ? item.note.slice(0, 500) : undefined;
     const snapshot = normalizeSnapshot(item.snapshot);
     entries[key] = {
       ...(rating !== undefined ? { rating } : {}),
@@ -136,22 +142,24 @@ function normalizeDailyReviews(raw: unknown): Record<string, DailyReviewEntry> |
       minus: cleanChips(item.minus),
       ...(note ? { note } : {}),
       ...(snapshot ? { snapshot } : {}),
-      ...(typeof item.firstMoveTaskId === 'string' && item.firstMoveTaskId
+      ...(typeof item.firstMoveTaskId === "string" && item.firstMoveTaskId
         ? { firstMoveTaskId: item.firstMoveTaskId }
         : {}),
-      ...(typeof item.firstMoveTitle === 'string' && item.firstMoveTitle
+      ...(typeof item.firstMoveTitle === "string" && item.firstMoveTitle
         ? { firstMoveTitle: item.firstMoveTitle.slice(0, 200) }
         : {}),
-      ...(typeof item.lockedAt === 'string' && item.lockedAt ? { lockedAt: item.lockedAt } : {}),
+      ...(typeof item.lockedAt === "string" && item.lockedAt ? { lockedAt: item.lockedAt } : {}),
       updatedAt:
-        typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : new Date().toISOString(),
+        typeof item.updatedAt === "string" && item.updatedAt
+          ? item.updatedAt
+          : new Date().toISOString(),
     };
   }
   return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 function normalizeSettings(raw: unknown): FocusSettings | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
+  if (!raw || typeof raw !== "object") return undefined;
   const s = raw as Partial<FocusSettings>;
   return {
     sound: s.sound === undefined ? DEFAULT_SETTINGS.sound : Boolean(s.sound),
@@ -160,11 +168,11 @@ function normalizeSettings(raw: unknown): FocusSettings | undefined {
 }
 
 function normalizeTimeByDate(raw: unknown): Record<string, number> | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const clean: Record<string, number> = {};
   let count = 0;
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isValidDateISO(key) || typeof val !== 'number' || !Number.isFinite(val) || val <= 0) {
+    if (!isValidDateISO(key) || typeof val !== "number" || !Number.isFinite(val) || val <= 0) {
       continue;
     }
     const secs = Math.floor(val);
@@ -178,7 +186,9 @@ function normalizeTimeByDate(raw: unknown): Record<string, number> | undefined {
 
 function normalizeTask(raw: Task): Task {
   const rawElapsed =
-    typeof raw.elapsedSeconds === 'number' && Number.isFinite(raw.elapsedSeconds) && raw.elapsedSeconds >= 0
+    typeof raw.elapsedSeconds === "number" &&
+    Number.isFinite(raw.elapsedSeconds) &&
+    raw.elapsedSeconds >= 0
       ? Math.floor(raw.elapsedSeconds)
       : 0;
   const scheduledDate = isValidDateISO(raw.scheduledDate) ? raw.scheduledDate : null;
@@ -204,8 +214,8 @@ function normalizeTask(raw: Task): Task {
 
   return {
     id: String(raw.id),
-    title: String(raw.title ?? ''),
-    questId: String(raw.questId ?? ''),
+    title: String(raw.title ?? ""),
+    questId: String(raw.questId ?? ""),
     elapsedSeconds,
     ...(timeByDate ? { timeByDate } : {}),
     ...(completedOn ? { completedOn } : {}),
@@ -221,7 +231,7 @@ function normalizeRoutineSchedule(
   raw: unknown,
   fallbackDateISO: string = toLocalDateISO(),
 ): RoutineSchedule {
-  if (!raw || typeof raw !== 'object') return { type: 'daily' };
+  if (!raw || typeof raw !== "object") return { type: "daily" };
   const s = raw as {
     type?: unknown;
     days?: unknown;
@@ -229,53 +239,57 @@ function normalizeRoutineSchedule(
     unit?: unknown;
     startDate?: unknown;
   };
-  if (s.type === 'weekdays') return { type: 'weekdays' };
-  if (s.type === 'days' && Array.isArray(s.days)) {
+  if (s.type === "weekdays") return { type: "weekdays" };
+  if (s.type === "days" && Array.isArray(s.days)) {
     const validDays = Array.from(
       new Set(
         s.days.filter(
-          (d): d is WeekdayIndex => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6,
+          (d): d is WeekdayIndex =>
+            typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 6,
         ),
       ),
     );
-    return validDays.length > 0 ? { type: 'days', days: validDays } : { type: 'daily' };
+    return validDays.length > 0 ? { type: "days", days: validDays } : { type: "daily" };
   }
-  if (s.type === 'interval') {
-    const rawEvery = typeof s.every === 'number' && Number.isFinite(s.every) ? Math.floor(s.every) : 2;
+  if (s.type === "interval") {
+    const rawEvery =
+      typeof s.every === "number" && Number.isFinite(s.every) ? Math.floor(s.every) : 2;
     const every = Math.max(1, Math.min(365, rawEvery));
-    const unit: RoutineIntervalUnit =
-      s.unit === 'weeks' || s.unit === 'months' ? s.unit : 'days';
+    const unit: RoutineIntervalUnit = s.unit === "weeks" || s.unit === "months" ? s.unit : "days";
     const startDate = isValidDateISO(s.startDate)
       ? s.startDate
       : isValidDateISO(fallbackDateISO)
         ? fallbackDateISO
         : toLocalDateISO();
-    return { type: 'interval', every, unit, startDate };
+    return { type: "interval", every, unit, startDate };
   }
-  return { type: 'daily' };
+  return { type: "daily" };
 }
 
-function normalizeRoutine(raw: unknown, fallbackDateISO: string = toLocalDateISO()): Routine | null {
-  if (!raw || typeof raw !== 'object') return null;
+function normalizeRoutine(
+  raw: unknown,
+  fallbackDateISO: string = toLocalDateISO(),
+): Routine | null {
+  if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<Routine>;
-  if (typeof r.id !== 'string' || !r.id) return null;
-  const title = String(r.title ?? '').trim();
+  if (typeof r.id !== "string" || !r.id) return null;
+  const title = String(r.title ?? "").trim();
   if (!title) return null;
   const estimatedMinutes =
-    typeof r.estimatedMinutes === 'number' &&
+    typeof r.estimatedMinutes === "number" &&
     Number.isFinite(r.estimatedMinutes) &&
     r.estimatedMinutes >= 0
       ? Math.round(r.estimatedMinutes)
       : DEFAULT_ROUTINE_MINUTES;
 
   const logsByDate: Record<string, RoutineDayLog> = {};
-  if (r.logsByDate && typeof r.logsByDate === 'object' && !Array.isArray(r.logsByDate)) {
+  if (r.logsByDate && typeof r.logsByDate === "object" && !Array.isArray(r.logsByDate)) {
     for (const [dateISO, val] of Object.entries(r.logsByDate)) {
-      if (!isValidDateISO(dateISO) || !val || typeof val !== 'object') continue;
+      if (!isValidDateISO(dateISO) || !val || typeof val !== "object") continue;
       const item = val as Partial<RoutineDayLog>;
       const done = Boolean(item.done);
       const seconds =
-        typeof item.seconds === 'number' && Number.isFinite(item.seconds) && item.seconds > 0
+        typeof item.seconds === "number" && Number.isFinite(item.seconds) && item.seconds > 0
           ? Math.floor(item.seconds)
           : 0;
       if (done || seconds > 0) {
@@ -289,7 +303,7 @@ function normalizeRoutine(raw: unknown, fallbackDateISO: string = toLocalDateISO
   return {
     id: r.id,
     title,
-    questId: String(r.questId ?? ''),
+    questId: String(r.questId ?? ""),
     schedule: normalizeRoutineSchedule(r.schedule, fallbackDateISO),
     ...(scheduledTime ? { scheduledTime } : {}),
     estimatedMinutes,
@@ -298,27 +312,27 @@ function normalizeRoutine(raw: unknown, fallbackDateISO: string = toLocalDateISO
   };
 }
 
-function normalizeWeeklyReviews(
-  raw: unknown,
-): Record<string, WeeklyReviewEntry> | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+function normalizeWeeklyReviews(raw: unknown): Record<string, WeeklyReviewEntry> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const entries: Record<string, WeeklyReviewEntry> = {};
   let count = 0;
 
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isValidDateISO(key) || !val || typeof val !== 'object') continue;
+    if (!isValidDateISO(key) || !val || typeof val !== "object") continue;
     const item = val as Partial<WeeklyReviewEntry>;
     const normalizedKey = getWeekStartISO(key);
     const rating =
-      typeof item.rating === 'number' &&
+      typeof item.rating === "number" &&
       Number.isInteger(item.rating) &&
       item.rating >= 1 &&
       item.rating <= 5
         ? (item.rating as WeeklyReviewRating)
         : undefined;
-    const note = typeof item.note === 'string' ? item.note.slice(0, 500) : undefined;
+    const note = typeof item.note === "string" ? item.note.slice(0, 500) : undefined;
     const updatedAt =
-      typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : new Date().toISOString();
+      typeof item.updatedAt === "string" && item.updatedAt
+        ? item.updatedAt
+        : new Date().toISOString();
 
     if (rating === undefined && (!note || !note.trim())) continue;
     entries[normalizedKey] = {
@@ -376,7 +390,8 @@ export function rolloverTasks(data: QuestData, todayISO: string): QuestData {
   const nextTasks = [...rankedToday, ...overdue, ...rest];
   const activeTimer =
     data.activeTimer.startedAtTimestamp === null &&
-    (!data.activeTimer.taskId || !nextTasks.some(t => t.id === data.activeTimer.taskId && !t.done))
+    (!data.activeTimer.taskId ||
+      !nextTasks.some((t) => t.id === data.activeTimer.taskId && !t.done))
       ? maybePromoteTopTodayTask(nextTasks, data.activeTimer, todayISO, true)
       : data.activeTimer;
 
@@ -393,7 +408,7 @@ export function rolloverTasks(data: QuestData, todayISO: string): QuestData {
  * day-start hour, so the caller doesn't need the settings before the data is loaded.
  */
 export function parseAndNormalizeData(raw: unknown, todayArg?: string): QuestData | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== "object") return null;
   const candidate = raw as Partial<QuestData>;
   if (!Array.isArray(candidate.tasks) || !Array.isArray(candidate.quests)) {
     return null;
@@ -403,29 +418,29 @@ export function parseAndNormalizeData(raw: unknown, todayArg?: string): QuestDat
     todayArg ?? focusDayISO(Date.now(), settings?.dayStartHour ?? DEFAULT_SETTINGS.dayStartHour);
 
   const quests = candidate.quests
-    .map(q => normalizeQuest(q))
+    .map((q) => normalizeQuest(q))
     .filter((q): q is Quest => q !== null);
-  const tasks = candidate.tasks.map(t => normalizeTask(t as Task));
-  const activeTask = tasks.find(t => t.id === candidate.activeTimer?.taskId && !t.done);
+  const tasks = candidate.tasks.map((t) => normalizeTask(t as Task));
+  const activeTask = tasks.find((t) => t.id === candidate.activeTimer?.taskId && !t.done);
   const startedAtTimestamp =
-    activeTask && typeof candidate.activeTimer?.startedAtTimestamp === 'number'
+    activeTask && typeof candidate.activeTimer?.startedAtTimestamp === "number"
       ? candidate.activeTimer.startedAtTimestamp
       : null;
   const fallbackTopToday = !activeTask
-    ? tasks.find(t => !t.done && t.scheduledDate === todayISO)
+    ? tasks.find((t) => !t.done && t.scheduledDate === todayISO)
     : undefined;
 
   const weeklyReviews = normalizeWeeklyReviews(candidate.weeklyReviews);
   const dailyReviews = normalizeDailyReviews(candidate.dailyReviews);
   const dailyFloorGoal =
-    typeof candidate.dailyFloorGoal === 'number' &&
+    typeof candidate.dailyFloorGoal === "number" &&
     Number.isFinite(candidate.dailyFloorGoal) &&
     candidate.dailyFloorGoal > 0
       ? candidate.dailyFloorGoal
       : DEFAULT_DAILY_FLOOR_GOAL;
   const routines = Array.isArray(candidate.routines)
     ? candidate.routines
-        .map(r => normalizeRoutine(r, todayISO))
+        .map((r) => normalizeRoutine(r, todayISO))
         .filter((r): r is Routine => r !== null)
     : undefined;
 
@@ -439,7 +454,7 @@ export function parseAndNormalizeData(raw: unknown, todayArg?: string): QuestDat
       startedAtTimestamp,
     },
     weeklyFloorGoal:
-      typeof candidate.weeklyFloorGoal === 'number' &&
+      typeof candidate.weeklyFloorGoal === "number" &&
       Number.isFinite(candidate.weeklyFloorGoal) &&
       candidate.weeklyFloorGoal > 0
         ? candidate.weeklyFloorGoal
@@ -463,9 +478,9 @@ export function beginDay(data: QuestData, todayISO: string): QuestData {
   let next = promoteFirstMove(rolloverTasks(data, todayISO), todayISO);
   if (next.activeTimer.startedAtTimestamp === null) {
     const activeId = next.activeTimer.taskId;
-    const hasOpenActive = Boolean(activeId) && next.tasks.some(t => t.id === activeId && !t.done);
+    const hasOpenActive = Boolean(activeId) && next.tasks.some((t) => t.id === activeId && !t.done);
     if (!hasOpenActive) {
-      const top = next.tasks.find(t => !t.done && t.scheduledDate === todayISO);
+      const top = next.tasks.find((t) => !t.done && t.scheduledDate === todayISO);
       if (top) next = { ...next, activeTimer: { taskId: top.id, startedAtTimestamp: null } };
     }
   }
@@ -481,16 +496,16 @@ export function promoteFirstMove(data: QuestData, todayISO: string): QuestData {
   const yesterday = addDaysISO(todayISO, -1);
   const firstMoveId = data.dailyReviews?.[yesterday]?.firstMoveTaskId;
   if (!firstMoveId || data.activeTimer.taskId === firstMoveId) return data;
-  const task = data.tasks.find(t => t.id === firstMoveId);
+  const task = data.tasks.find((t) => t.id === firstMoveId);
   if (!task || task.done || task.scheduledDate !== todayISO) return data;
   // Only promote once per day: if the user already started something else today, keep it.
-  const workedToday = data.tasks.some(t => getTaskTimeByDate(t)[todayISO]);
+  const workedToday = data.tasks.some((t) => getTaskTimeByDate(t)[todayISO]);
   if (workedToday) return data;
   return { ...data, activeTimer: { taskId: firstMoveId, startedAtTimestamp: null } };
 }
 
 export function loadData(todayISO?: string): QuestData {
-  if (typeof window === 'undefined') {
+  if (typeof window === "undefined") {
     return seedData(todayISO ?? focusDayISO(Date.now(), DEFAULT_SETTINGS.dayStartHour));
   }
   try {
@@ -509,7 +524,7 @@ export function loadData(todayISO?: string): QuestData {
 }
 
 export function saveLocalData(data: QuestData) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
@@ -543,15 +558,15 @@ export function setDiskWriteListener(listener: ((ok: boolean) => void) | null) {
 
 function flushDiskWrites() {
   if (diskWriteInFlight || queuedDiskBody === null) return;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+  if (typeof window === "undefined" || typeof window.fetch !== "function") return;
   const body = queuedDiskBody;
   queuedDiskBody = null;
   diskWriteInFlight = true;
   let request: Promise<Response>;
   try {
-    request = window.fetch('/api/data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    request = window.fetch("/api/data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body,
     });
   } catch (err) {
@@ -559,7 +574,7 @@ function flushDiskWrites() {
   }
   void request
     .then(
-      res => diskWriteListener?.(res.ok),
+      (res) => diskWriteListener?.(res.ok),
       () => diskWriteListener?.(false),
     )
     .finally(() => {
@@ -581,45 +596,45 @@ export function saveData(data: QuestData) {
 
 export type DiskSyncResult =
   /** Disk copy read. `data` is null when no data file exists yet (fresh install). */
-  | { status: 'ready'; data: QuestData | null }
+  | { status: "ready"; data: QuestData | null }
   /** No disk API here (plain web build or tests): run on localStorage only. */
-  | { status: 'unavailable' }
+  | { status: "unavailable" }
   /** The disk API exists but the file could not be read: never write over it. */
-  | { status: 'error'; message: string };
+  | { status: "error"; message: string };
 
 export async function syncWithDiskOnStartup(todayISO?: string): Promise<DiskSyncResult> {
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    return { status: 'unavailable' };
+  if (typeof window === "undefined" || typeof window.fetch !== "function") {
+    return { status: "unavailable" };
   }
   let res: Response;
   try {
-    res = await window.fetch('/api/data', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
+    res = await window.fetch("/api/data", {
+      method: "GET",
+      headers: { Accept: "application/json" },
     });
   } catch {
-    return { status: 'unavailable' };
+    return { status: "unavailable" };
   }
-  const contentType = res.headers.get('content-type') ?? '';
-  if (res.status === 404 || (res.ok && !contentType.includes('application/json'))) {
-    return { status: 'unavailable' };
+  const contentType = res.headers.get("content-type") ?? "";
+  if (res.status === 404 || (res.ok && !contentType.includes("application/json"))) {
+    return { status: "unavailable" };
   }
   if (!res.ok) {
-    return { status: 'error', message: `The data file could not be read (HTTP ${res.status}).` };
+    return { status: "error", message: `The data file could not be read (HTTP ${res.status}).` };
   }
   let payload: { exists?: boolean; data?: unknown };
   try {
     payload = (await res.json()) as { exists?: boolean; data?: unknown };
   } catch {
-    return { status: 'error', message: 'The data file could not be read (invalid response).' };
+    return { status: "error", message: "The data file could not be read (invalid response)." };
   }
-  if (payload?.exists === false) return { status: 'ready', data: null };
+  if (payload?.exists === false) return { status: "ready", data: null };
   if (payload?.exists && payload.data) {
     const normalized = parseAndNormalizeData(payload.data, todayISO);
-    if (normalized) return { status: 'ready', data: normalized };
-    return { status: 'error', message: 'The data file is not valid Focus data.' };
+    if (normalized) return { status: "ready", data: normalized };
+    return { status: "error", message: "The data file is not valid Focus data." };
   }
-  return { status: 'error', message: 'The data file could not be read (unexpected response).' };
+  return { status: "error", message: "The data file could not be read (unexpected response)." };
 }
 
 /** Fold running wall-clock timer time into the task's per-day `timeByDate` ledger & `elapsedSeconds`, then pause. */
@@ -632,7 +647,7 @@ function commitTimer(data: QuestData, now: number): QuestData {
 
   return {
     ...data,
-    tasks: data.tasks.map(x => {
+    tasks: data.tasks.map((x) => {
       if (x.id !== taskId) return x;
       if (deltaSeconds <= 0) return x;
       const existingByDate = getTaskTimeByDate(x);
@@ -655,7 +670,7 @@ function maybePromoteTopTodayTask(
   promoteTopIfPaused: boolean,
 ): ActiveTimer {
   if (!promoteTopIfPaused || activeTimer.startedAtTimestamp !== null) return activeTimer;
-  const topToday = tasks.find(t => !t.done && t.scheduledDate === todayISO);
+  const topToday = tasks.find((t) => !t.done && t.scheduledDate === todayISO);
   return topToday ? { taskId: topToday.id, startedAtTimestamp: null } : activeTimer;
 }
 
@@ -678,7 +693,7 @@ function reconcileActiveTimerAfterMove(
     before.scheduledDate === todayISO &&
     after.scheduledDate !== todayISO
   ) {
-    const nextToday = tasks.find(t => !t.done && t.scheduledDate === todayISO);
+    const nextToday = tasks.find((t) => !t.done && t.scheduledDate === todayISO);
     return { taskId: nextToday?.id ?? null, startedAtTimestamp: null };
   }
   return maybePromoteTopTodayTask(tasks, activeTimer, todayISO, promoteTopIfPaused);
@@ -694,7 +709,7 @@ export type TaskUndo = {
 
 /** Record task `id` as it is in `before`, for undoing the change that produced `after`. */
 export function captureTaskUndo(before: QuestData, after: QuestData, id: string): TaskUndo | null {
-  const index = before.tasks.findIndex(t => t.id === id);
+  const index = before.tasks.findIndex((t) => t.id === id);
   const task = before.tasks[index];
   if (!task) return null;
   return {
@@ -730,7 +745,7 @@ export const actions = {
       return commitTimer(data, now);
     }
     const committed = commitTimer(data, now);
-    const target = committed.tasks.find(t => t.id === id);
+    const target = committed.tasks.find((t) => t.id === id);
     if (!target || target.done) return committed;
     return { ...committed, activeTimer: { taskId: id, startedAtTimestamp: now } };
   },
@@ -740,13 +755,13 @@ export const actions = {
       return data;
     }
     const committed = commitTimer(data, now);
-    const target = committed.tasks.find(t => t.id === id);
+    const target = committed.tasks.find((t) => t.id === id);
     if (!target || target.done) return committed;
     return { ...committed, activeTimer: { taskId: id, startedAtTimestamp: now } };
   },
 
   complete(data: QuestData, id: string, now: number): QuestData {
-    const task = data.tasks.find(x => x.id === id);
+    const task = data.tasks.find((x) => x.id === id);
     if (!task) return data;
     if (task.done && !canScheduleOpenTaskOnDate(data.tasks, task.scheduledDate, task.id)) {
       return data;
@@ -755,7 +770,7 @@ export const actions = {
     let next = data.activeTimer.taskId === id ? commitTimer(data, now) : data;
     next = {
       ...next,
-      tasks: next.tasks.map(x => {
+      tasks: next.tasks.map((x) => {
         if (x.id !== id) return x;
         const nextDone = !x.done;
         if (nextDone) {
@@ -777,7 +792,7 @@ export const actions = {
     }
     if (!task.done && next.activeTimer.taskId === id) {
       const following = next.tasks.find(
-        x => !x.done && x.scheduledDate === task.scheduledDate && x.id !== id,
+        (x) => !x.done && x.scheduledDate === task.scheduledDate && x.id !== id,
       );
       next = { ...next, activeTimer: { taskId: following?.id ?? null, startedAtTimestamp: null } };
     }
@@ -792,7 +807,7 @@ export const actions = {
       questId: string;
       scheduledDate: string | null;
     },
-    placement: 'top' | 'bottom',
+    placement: "top" | "bottom",
     todayISO?: string,
   ): QuestData {
     if (!task.title.trim()) return data;
@@ -805,12 +820,12 @@ export const actions = {
       done: false,
       scheduledDate: task.scheduledDate,
     };
-    const nextTasks = placement === 'top' ? [full, ...data.tasks] : [...data.tasks, full];
+    const nextTasks = placement === "top" ? [full, ...data.tasks] : [...data.tasks, full];
     const shouldPromote =
       Boolean(todayISO) &&
       task.scheduledDate === todayISO &&
       data.activeTimer.startedAtTimestamp === null &&
-      (placement === 'top' || data.activeTimer.taskId === null);
+      (placement === "top" || data.activeTimer.taskId === null);
 
     return {
       ...data,
@@ -822,8 +837,13 @@ export const actions = {
     };
   },
 
-  updateTask(data: QuestData, id: string, patch: Partial<Omit<Task, 'id'>>, now: number): QuestData {
-    const existing = data.tasks.find(x => x.id === id);
+  updateTask(
+    data: QuestData,
+    id: string,
+    patch: Partial<Omit<Task, "id">>,
+    now: number,
+  ): QuestData {
+    const existing = data.tasks.find((x) => x.id === id);
     if (!existing) return data;
 
     const nextDone = patch.done !== undefined ? patch.done : existing.done;
@@ -844,7 +864,7 @@ export const actions = {
     const todayISO = focusDayISO(now, dayStartHourOf(data));
     let updatedTask: Task = existing;
 
-    const nextTasks = next.tasks.map(x => {
+    const nextTasks = next.tasks.map((x) => {
       if (x.id !== id) return x;
       const baseTask = patch.scheduledDate !== undefined ? preserveTimeByDate(x) : x;
       const merged: Task = { ...baseTask, ...patch };
@@ -887,13 +907,13 @@ export const actions = {
     data: QuestData,
     draggedId: string,
     targetId: string,
-    position: 'before' | 'after',
+    position: "before" | "after",
     todayISO: string,
     promoteTopIfPaused = false,
   ): QuestData {
     if (draggedId === targetId) return data;
-    const dragged = data.tasks.find(t => t.id === draggedId);
-    const target = data.tasks.find(t => t.id === targetId);
+    const dragged = data.tasks.find((t) => t.id === draggedId);
+    const target = data.tasks.find((t) => t.id === targetId);
     if (!dragged || !target) return data;
     if (!dragged.done && !canScheduleOpenTaskOnDate(data.tasks, target.scheduledDate, dragged.id)) {
       return data;
@@ -905,11 +925,11 @@ export const actions = {
         ? { ...preservedDragged, scheduledDate: target.scheduledDate, rankedOn: todayISO }
         : { ...preservedDragged, scheduledDate: target.scheduledDate };
     const moved = markMissedIfMovedOffToday(dragged, placed, todayISO);
-    const withoutDragged = data.tasks.filter(t => t.id !== draggedId);
-    const targetIdx = withoutDragged.findIndex(t => t.id === targetId);
+    const withoutDragged = data.tasks.filter((t) => t.id !== draggedId);
+    const targetIdx = withoutDragged.findIndex((t) => t.id === targetId);
     if (targetIdx === -1) return data;
 
-    const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+    const insertIdx = position === "before" ? targetIdx : targetIdx + 1;
     const nextTasks = [
       ...withoutDragged.slice(0, insertIdx),
       moved,
@@ -953,7 +973,7 @@ export const actions = {
       base = commitTimer(base, now);
     }
 
-    const byId = new Map(base.tasks.map(t => [t.id, t]));
+    const byId = new Map(base.tasks.map((t) => [t.id, t]));
     const placedTodayIds = new Set<string>();
     const orderedToday: Task[] = [];
 
@@ -985,7 +1005,7 @@ export const actions = {
     }
 
     const nextTasks = [...orderedToday, ...remainingToday, ...otherTasks];
-    const nextTop = nextTasks.find(t => !t.done && t.scheduledDate === todayISO);
+    const nextTop = nextTasks.find((t) => !t.done && t.scheduledDate === todayISO);
 
     let nextActiveTimer = base.activeTimer;
     if (base.activeTimer.startedAtTimestamp === null) {
@@ -1014,7 +1034,7 @@ export const actions = {
     todayISO: string,
     promoteTopIfPaused = false,
   ): QuestData {
-    const dragged = data.tasks.find(t => t.id === draggedId);
+    const dragged = data.tasks.find((t) => t.id === draggedId);
     if (!dragged) return data;
     if (!dragged.done && !canScheduleOpenTaskOnDate(data.tasks, scheduledDate, dragged.id)) {
       return data;
@@ -1025,7 +1045,7 @@ export const actions = {
       { ...preserveTimeByDate(dragged), scheduledDate },
       todayISO,
     );
-    const nextTasks = [...data.tasks.filter(t => t.id !== draggedId), moved];
+    const nextTasks = [...data.tasks.filter((t) => t.id !== draggedId), moved];
 
     return {
       ...data,
@@ -1052,7 +1072,7 @@ export const actions = {
     scheduledDate: string | null,
     todayISO: string,
   ): QuestData {
-    const task = data.tasks.find(t => t.id === taskId);
+    const task = data.tasks.find((t) => t.id === taskId);
     if (!task || task.done || task.scheduledDate !== todayISO || scheduledDate === todayISO) {
       return data;
     }
@@ -1060,12 +1080,17 @@ export const actions = {
     if (moved === data) return data;
     return {
       ...moved,
-      tasks: moved.tasks.map(t => (t.id === taskId ? markMissedOn(t, todayISO) : t)),
+      tasks: moved.tasks.map((t) => (t.id === taskId ? markMissedOn(t, todayISO) : t)),
     };
   },
 
-  shiftTaskWeek(data: QuestData, draggedId: string, deltaDays: number, todayISO: string): QuestData {
-    const dragged = data.tasks.find(t => t.id === draggedId);
+  shiftTaskWeek(
+    data: QuestData,
+    draggedId: string,
+    deltaDays: number,
+    todayISO: string,
+  ): QuestData {
+    const dragged = data.tasks.find((t) => t.id === draggedId);
     if (!dragged) return data;
 
     const baseDate = dragged.scheduledDate ?? todayISO;
@@ -1074,7 +1099,7 @@ export const actions = {
       return data;
     }
     let shifted: Task = dragged;
-    const nextTasks = data.tasks.map(t => {
+    const nextTasks = data.tasks.map((t) => {
       if (t.id !== draggedId) return t;
       shifted = markMissedIfMovedOffToday(
         t,
@@ -1104,7 +1129,7 @@ export const actions = {
    */
   undoTaskChange(data: QuestData, undo: TaskUndo): QuestData {
     if (!canUndoTaskChange(data, undo)) return data;
-    const current = data.tasks.find(t => t.id === undo.before.id);
+    const current = data.tasks.find((t) => t.id === undo.before.id);
     const restoreTimer = sameTimer(data.activeTimer, undo.activeTimer.after);
     let restored: Task = undo.before;
     // With the timer left as it is now, the session committed by the change stays on the task.
@@ -1116,7 +1141,7 @@ export const actions = {
         ...(current.timeByDate ? { timeByDate: current.timeByDate } : {}),
       };
     }
-    const others = data.tasks.filter(t => t.id !== undo.before.id);
+    const others = data.tasks.filter((t) => t.id !== undo.before.id);
     const index = Math.min(undo.index, others.length);
     let next: QuestData = {
       ...data,
@@ -1136,8 +1161,10 @@ export const actions = {
 
   deleteTask(data: QuestData, id: string): QuestData {
     const activeTimer: ActiveTimer =
-      data.activeTimer.taskId === id ? { taskId: null, startedAtTimestamp: null } : data.activeTimer;
-    return { ...data, activeTimer, tasks: data.tasks.filter(x => x.id !== id) };
+      data.activeTimer.taskId === id
+        ? { taskId: null, startedAtTimestamp: null }
+        : data.activeTimer;
+    return { ...data, activeTimer, tasks: data.tasks.filter((x) => x.id !== id) };
   },
 
   addQuest(
@@ -1145,7 +1172,7 @@ export const actions = {
     quest: { id: string; name: string; color: QuestColor; why?: string | undefined },
   ): QuestData {
     if (!quest.name.trim()) return data;
-    if (data.quests.filter(q => !q.archived).length >= MAX_NORTH_STARS) return data;
+    if (data.quests.filter((q) => !q.archived).length >= MAX_NORTH_STARS) return data;
     const why = quest.why?.trim();
     const quests: Quest[] = [
       ...data.quests,
@@ -1159,9 +1186,9 @@ export const actions = {
     ];
     // Tasks and routines added while there was no North Star join the first one, so every
     // task points to a North Star.
-    const isFirst = !data.quests.some(q => !q.archived);
+    const isFirst = !data.quests.some((q) => !q.archived);
     if (!isFirst) return { ...data, quests };
-    const known = new Set(data.quests.map(q => q.id));
+    const known = new Set(data.quests.map((q) => q.id));
     const adopt = <T extends { questId: string }>(item: T): T =>
       known.has(item.questId) ? item : { ...item, questId: quest.id };
     return {
@@ -1172,16 +1199,16 @@ export const actions = {
     };
   },
 
-  updateQuest(data: QuestData, id: string, patch: Partial<Omit<Quest, 'id'>>): QuestData {
-    const existing = data.quests.find(q => q.id === id);
+  updateQuest(data: QuestData, id: string, patch: Partial<Omit<Quest, "id">>): QuestData {
+    const existing = data.quests.find((q) => q.id === id);
     if (!existing) return data;
     if (patch.archived === false && existing.archived) {
-      const activeCount = data.quests.filter(q => !q.archived).length;
+      const activeCount = data.quests.filter((q) => !q.archived).length;
       if (activeCount >= MAX_NORTH_STARS) return data;
     }
     return {
       ...data,
-      quests: data.quests.map(q => {
+      quests: data.quests.map((q) => {
         if (q.id !== id) return q;
         const merged: Quest = { ...q, ...patch };
         if (patch.why !== undefined) {
@@ -1194,12 +1221,16 @@ export const actions = {
     };
   },
 
-  addChecklistItem(data: QuestData, taskId: string, item: { id: string; title: string }): QuestData {
+  addChecklistItem(
+    data: QuestData,
+    taskId: string,
+    item: { id: string; title: string },
+  ): QuestData {
     const title = item.title.trim().slice(0, 200);
     if (!title) return data;
     return {
       ...data,
-      tasks: data.tasks.map(t =>
+      tasks: data.tasks.map((t) =>
         t.id === taskId
           ? { ...t, checklist: [...(t.checklist ?? []), { id: item.id, title, done: false }] }
           : t,
@@ -1210,11 +1241,11 @@ export const actions = {
   toggleChecklistItem(data: QuestData, taskId: string, itemId: string): QuestData {
     return {
       ...data,
-      tasks: data.tasks.map(t =>
+      tasks: data.tasks.map((t) =>
         t.id === taskId && t.checklist
           ? {
               ...t,
-              checklist: t.checklist.map(i => (i.id === itemId ? { ...i, done: !i.done } : i)),
+              checklist: t.checklist.map((i) => (i.id === itemId ? { ...i, done: !i.done } : i)),
             }
           : t,
       ),
@@ -1226,9 +1257,12 @@ export const actions = {
     if (!clean) return actions.removeChecklistItem(data, taskId, itemId);
     return {
       ...data,
-      tasks: data.tasks.map(t =>
+      tasks: data.tasks.map((t) =>
         t.id === taskId && t.checklist
-          ? { ...t, checklist: t.checklist.map(i => (i.id === itemId ? { ...i, title: clean } : i)) }
+          ? {
+              ...t,
+              checklist: t.checklist.map((i) => (i.id === itemId ? { ...i, title: clean } : i)),
+            }
           : t,
       ),
     };
@@ -1237,9 +1271,9 @@ export const actions = {
   removeChecklistItem(data: QuestData, taskId: string, itemId: string): QuestData {
     return {
       ...data,
-      tasks: data.tasks.map(t => {
+      tasks: data.tasks.map((t) => {
         if (t.id !== taskId || !t.checklist) return t;
-        const next = t.checklist.filter(i => i.id !== itemId);
+        const next = t.checklist.filter((i) => i.id !== itemId);
         if (next.length === 0) {
           const { checklist: _removed, ...rest } = t;
           return rest;
@@ -1256,7 +1290,10 @@ export const actions = {
 
   setSettings(data: QuestData, patch: Partial<FocusSettings>): QuestData {
     const merged = { ...DEFAULT_SETTINGS, ...(data.settings ?? {}), ...patch };
-    return { ...data, settings: { ...merged, dayStartHour: normalizeDayStartHour(merged.dayStartHour) } };
+    return {
+      ...data,
+      settings: { ...merged, dayStartHour: normalizeDayStartHour(merged.dayStartHour) },
+    };
   },
 
   /**
@@ -1275,7 +1312,10 @@ export const actions = {
     const nextRating =
       patch.rating === null
         ? undefined
-        : patch.rating !== undefined && Number.isInteger(patch.rating) && patch.rating >= 1 && patch.rating <= 10
+        : patch.rating !== undefined &&
+            Number.isInteger(patch.rating) &&
+            patch.rating >= 1 &&
+            patch.rating <= 10
           ? patch.rating
           : existing?.rating;
     const nextNote = patch.note !== undefined ? patch.note.slice(0, 500) : existing?.note;
@@ -1326,7 +1366,7 @@ export const actions = {
     let next = actions.saveDailyReview(data, reviewDateISO, {}, now);
     const tomorrowISO = addDaysISO(reviewDateISO, 1);
     const firstMove = firstMoveTaskId
-      ? next.tasks.find(t => t.id === firstMoveTaskId && !t.done)
+      ? next.tasks.find((t) => t.id === firstMoveTaskId && !t.done)
       : undefined;
 
     if (firstMove) {
@@ -1335,7 +1375,7 @@ export const actions = {
         scheduledDate: tomorrowISO,
         rankedOn: tomorrowISO,
       };
-      next = { ...next, tasks: [moved, ...next.tasks.filter(t => t.id !== firstMove.id)] };
+      next = { ...next, tasks: [moved, ...next.tasks.filter((t) => t.id !== firstMove.id)] };
     }
 
     const entry = next.dailyReviews![reviewDateISO]!;
@@ -1362,17 +1402,17 @@ export const actions = {
   },
 
   deleteQuest(data: QuestData, id: string): QuestData {
-    const removed = new Set(data.tasks.filter(t => t.questId === id).map(t => t.id));
+    const removed = new Set(data.tasks.filter((t) => t.questId === id).map((t) => t.id));
     const activeTimer: ActiveTimer =
       data.activeTimer.taskId && removed.has(data.activeTimer.taskId)
         ? { taskId: null, startedAtTimestamp: null }
         : data.activeTimer;
-    const nextRoutines = data.routines?.map(r => (r.questId === id ? { ...r, questId: '' } : r));
+    const nextRoutines = data.routines?.map((r) => (r.questId === id ? { ...r, questId: "" } : r));
     return {
       ...data,
       activeTimer,
-      quests: data.quests.filter(q => q.id !== id),
-      tasks: data.tasks.filter(t => t.questId !== id),
+      quests: data.quests.filter((q) => q.id !== id),
+      tasks: data.tasks.filter((t) => t.questId !== id),
       ...(nextRoutines ? { routines: nextRoutines } : {}),
     };
   },
@@ -1416,13 +1456,13 @@ export const actions = {
   updateRoutine(
     data: QuestData,
     id: string,
-    patch: Partial<Omit<Routine, 'id' | 'logsByDate'>>,
+    patch: Partial<Omit<Routine, "id" | "logsByDate">>,
   ): QuestData {
     const list = data.routines ?? [];
-    if (!list.some(r => r.id === id)) return data;
+    if (!list.some((r) => r.id === id)) return data;
     return {
       ...data,
-      routines: list.map(r => {
+      routines: list.map((r) => {
         if (r.id !== id) return r;
         const nextScheduledTime =
           patch.scheduledTime !== undefined
@@ -1453,7 +1493,7 @@ export const actions = {
   },
 
   deleteRoutine(data: QuestData, id: string): QuestData {
-    const next = (data.routines ?? []).filter(r => r.id !== id);
+    const next = (data.routines ?? []).filter((r) => r.id !== id);
     if (next.length === 0) {
       const { routines: _removed, ...rest } = data;
       return rest;
@@ -1464,10 +1504,10 @@ export const actions = {
   toggleRoutineDone(data: QuestData, id: string, dateISO: string): QuestData {
     if (!isValidDateISO(dateISO)) return data;
     const list = data.routines ?? [];
-    if (!list.some(r => r.id === id)) return data;
+    if (!list.some((r) => r.id === id)) return data;
     return {
       ...data,
-      routines: list.map(r => {
+      routines: list.map((r) => {
         if (r.id !== id) return r;
         const existing = r.logsByDate[dateISO];
         const nextLogs = { ...r.logsByDate };
@@ -1488,11 +1528,11 @@ export const actions = {
   setRoutineDayMinutes(data: QuestData, id: string, dateISO: string, minutes: number): QuestData {
     if (!isValidDateISO(dateISO) || !Number.isFinite(minutes) || minutes < 0) return data;
     const list = data.routines ?? [];
-    if (!list.some(r => r.id === id)) return data;
+    if (!list.some((r) => r.id === id)) return data;
     const seconds = Math.max(0, Math.round(minutes * 60));
     return {
       ...data,
-      routines: list.map(r => {
+      routines: list.map((r) => {
         if (r.id !== id) return r;
         const nextLogs = { ...r.logsByDate };
         nextLogs[dateISO] = {
@@ -1519,7 +1559,11 @@ export const actions = {
     const key = getWeekStartISO(weekStartISO);
     const existing = data.weeklyReviews?.[key];
     const nextRating =
-      patch.rating === null ? undefined : patch.rating !== undefined ? patch.rating : existing?.rating;
+      patch.rating === null
+        ? undefined
+        : patch.rating !== undefined
+          ? patch.rating
+          : existing?.rating;
     const nextNote = patch.note !== undefined ? patch.note.slice(0, 500) : existing?.note;
     const trimmedNote = nextNote?.trim() ? nextNote : undefined;
 

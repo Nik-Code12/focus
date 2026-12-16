@@ -32,11 +32,7 @@ function renderIconRGBA(size) {
   function sdRoundedBox(px, py, bx, by, r) {
     const qx = Math.abs(px) - bx + r;
     const qy = Math.abs(py) - by + r;
-    return (
-      Math.min(Math.max(qx, qy), 0) +
-      Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) -
-      r
-    );
+    return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r;
   }
 
   function clamp01(v) {
@@ -49,11 +45,7 @@ function renderIconRGBA(size) {
 
   function blend(dstR, dstG, dstB, srcR, srcG, srcB, alpha) {
     const inv = 1 - alpha;
-    return [
-      dstR * inv + srcR * alpha,
-      dstG * inv + srcG * alpha,
-      dstB * inv + srcB * alpha,
-    ];
+    return [dstR * inv + srcR * alpha, dstG * inv + srcG * alpha, dstB * inv + srcB * alpha];
   }
 
   const pxSize = 1 / s;

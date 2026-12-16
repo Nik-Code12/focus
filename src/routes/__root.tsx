@@ -78,17 +78,26 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Focus" },
-      { name: "description", content: "An intentional workspace for your North Stars, daily closeout, and deep focus." },
+      {
+        name: "description",
+        content: "An intentional workspace for your North Stars, daily closeout, and deep focus.",
+      },
       { name: "author", content: "Focus" },
       { property: "og:title", content: "Focus" },
-      { property: "og:description", content: "An intentional workspace for your North Stars, daily closeout, and deep focus." },
+      {
+        property: "og:description",
+        content: "An intentional workspace for your North Stars, daily closeout, and deep focus.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;450;500;550;600;650;700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;450;500;550;600;650;700&display=swap",
+      },
       {
         rel: "stylesheet",
         href: appCss,
@@ -126,7 +135,11 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <QuestProvider><WorkspaceHeader /><Outlet /><CelebrationOverlay /></QuestProvider>
+      <QuestProvider>
+        <WorkspaceHeader />
+        <Outlet />
+        <CelebrationOverlay />
+      </QuestProvider>
     </QueryClientProvider>
   );
 }

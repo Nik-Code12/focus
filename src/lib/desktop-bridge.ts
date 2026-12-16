@@ -1,4 +1,4 @@
-import type { QuestColor } from '@/lib/quest-model';
+import type { QuestColor } from "@/lib/quest-model";
 
 export type QuickCaptureNorthStar = {
   id: string;
@@ -11,13 +11,13 @@ export type QuickCapturePayload = {
   id?: string;
   title: string;
   questId: string;
-  target: 'backlog' | 'today';
+  target: "backlog" | "today";
 };
 
 /** Where a quick capture ended up; sent back to the capture window as confirmation. */
 export type QuickCaptureResult = {
   id: string;
-  target: 'backlog' | 'today';
+  target: "backlog" | "today";
   questName: string;
 };
 
@@ -41,14 +41,19 @@ export type FocusDesktopAPI = {
   onQuickCapture?: (
     cb: (payload: QuickCapturePayload) => QuickCaptureResult | undefined,
   ) => () => void;
-  syncQuickCaptureMeta?: (meta: { northStars: QuickCaptureNorthStar[]; todayFull: boolean }) => void;
+  syncQuickCaptureMeta?: (meta: {
+    northStars: QuickCaptureNorthStar[];
+    todayFull: boolean;
+  }) => void;
   openQuickCapture?: () => void;
   /** Opens the folder holding focus-data.json and its backups in the file manager. */
   openDataFolder?: () => void;
   scheduleSprintAlert?: (alert: SprintAlert) => void;
   cancelSprintAlert?: () => void;
   getDesktopSettings?: () => Promise<DesktopSettings>;
-  setDesktopSettings?: (patch: Partial<Pick<DesktopSettings, 'launchAtLogin' | 'trayEnabled'>>) => Promise<DesktopSettings>;
+  setDesktopSettings?: (
+    patch: Partial<Pick<DesktopSettings, "launchAtLogin" | "trayEnabled">>,
+  ) => Promise<DesktopSettings>;
 };
 
 declare global {
@@ -58,6 +63,6 @@ declare global {
 }
 
 export function getFocusDesktop(): FocusDesktopAPI | undefined {
-  if (typeof window === 'undefined') return undefined;
+  if (typeof window === "undefined") return undefined;
   return window.focusDesktop;
 }

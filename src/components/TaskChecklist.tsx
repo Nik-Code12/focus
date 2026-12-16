@@ -1,7 +1,7 @@
-import { useState, type MouseEvent } from 'react';
-import { Check, Plus, X } from 'lucide-react';
-import { useQuest } from '@/components/quest-state';
-import { checklistProgress, type Task } from '@/lib/quest-model';
+import { useState, type MouseEvent } from "react";
+import { Check, Plus, X } from "lucide-react";
+import { useQuest } from "@/components/quest-state";
+import { checklistProgress, type Task } from "@/lib/quest-model";
 
 /** Tiny frosted SVG progress ring pill shown on TaskCard. */
 export function ChecklistPill({
@@ -22,15 +22,15 @@ export function ChecklistPill({
   return (
     <button
       type="button"
-      className={`checklist-pill ${allDone ? 'is-complete' : ''} ${total === 0 ? 'is-empty' : ''} ${expanded ? 'is-open' : ''}`}
+      className={`checklist-pill ${allDone ? "is-complete" : ""} ${total === 0 ? "is-empty" : ""} ${expanded ? "is-open" : ""}`}
       aria-expanded={expanded}
       aria-label={
         total > 0
           ? `${done} of ${total} sub-steps done. Toggle checklist`
           : `Add sub-steps to ${task.title}`
       }
-      title={total > 0 ? `${done}/${total} steps` : 'Add mini checklist'}
-      onClick={e => {
+      title={total > 0 ? `${done}/${total} steps` : "Add mini checklist"}
+      onClick={(e) => {
         e.stopPropagation();
         onToggle();
       }}
@@ -48,28 +48,27 @@ export function ChecklistPill({
           />
         )}
       </svg>
-      <span className="tabular-nums">{total > 0 ? `${done}/${total}` : '+ Steps'}</span>
+      <span className="tabular-nums">{total > 0 ? `${done}/${total}` : "+ Steps"}</span>
     </button>
   );
 }
 
 /** Inline mini checklist used inside expanded TaskCards and inside the Focus Pod. */
-export function TaskChecklist({
-  task,
-  mode = 'card',
-}: {
-  task: Task;
-  mode?: 'card' | 'focus';
-}) {
-  const { addChecklistItem, toggleChecklistItem, removeChecklistItem, renameChecklistItem, questOf } =
-    useQuest();
-  const [draft, setDraft] = useState('');
+export function TaskChecklist({ task, mode = "card" }: { task: Task; mode?: "card" | "focus" }) {
+  const {
+    addChecklistItem,
+    toggleChecklistItem,
+    removeChecklistItem,
+    renameChecklistItem,
+    questOf,
+  } = useQuest();
+  const [draft, setDraft] = useState("");
   // The step being renamed (double-click its title) and the text typed so far.
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
 
   const finishRename = () => {
     if (!editing) return;
-    const item = items.find(i => i.id === editing.id);
+    const item = items.find((i) => i.id === editing.id);
     // An emptied title removes the step, as the store does for any blank rename.
     if (item && editing.title.trim() !== item.title) {
       renameChecklistItem(task.id, editing.id, editing.title);
@@ -84,7 +83,7 @@ export function TaskChecklist({
     const clean = draft.trim();
     if (!clean) return;
     addChecklistItem(task.id, clean);
-    setDraft('');
+    setDraft("");
   };
 
   const handleToggle = (itemId: string, e: MouseEvent<HTMLButtonElement>) => {
@@ -99,10 +98,10 @@ export function TaskChecklist({
   return (
     <div
       className={`task-checklist mode-${mode}`}
-      style={{ '--quest-color': `var(--${quest?.color ?? 'glacier'})` } as React.CSSProperties}
-      onClick={e => e.stopPropagation()}
+      style={{ "--quest-color": `var(--${quest?.color ?? "glacier"})` } as React.CSSProperties}
+      onClick={(e) => e.stopPropagation()}
     >
-      {mode === 'focus' && total > 0 && (
+      {mode === "focus" && total > 0 && (
         <div className="focus-checklist-header">
           <span>Sub-steps</span>
           <span className="tabular-nums">
@@ -112,14 +111,14 @@ export function TaskChecklist({
       )}
       {items.length > 0 && (
         <ul className="checklist-items">
-          {items.map(item => (
-            <li key={item.id} className={`checklist-item ${item.done ? 'is-done' : ''}`}>
+          {items.map((item) => (
+            <li key={item.id} className={`checklist-item ${item.done ? "is-done" : ""}`}>
               <button
                 type="button"
-                className={`checklist-check ${item.done ? 'checked' : ''}`}
-                aria-label={`${item.done ? 'Uncheck' : 'Complete'} sub-step ${item.title}`}
+                className={`checklist-check ${item.done ? "checked" : ""}`}
+                aria-label={`${item.done ? "Uncheck" : "Complete"} sub-step ${item.title}`}
                 aria-pressed={item.done}
-                onClick={e => handleToggle(item.id, e)}
+                onClick={(e) => handleToggle(item.id, e)}
               >
                 <Check />
               </button>
@@ -130,13 +129,13 @@ export function TaskChecklist({
                   value={editing.title}
                   aria-label={`Rename sub-step ${item.title}`}
                   autoFocus
-                  onChange={e => setEditing({ id: item.id, title: e.target.value })}
+                  onChange={(e) => setEditing({ id: item.id, title: e.target.value })}
                   onBlur={finishRename}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
                       e.preventDefault();
                       finishRename();
-                    } else if (e.key === 'Escape') {
+                    } else if (e.key === "Escape") {
                       e.preventDefault();
                       e.stopPropagation();
                       setEditing(null);
@@ -146,7 +145,7 @@ export function TaskChecklist({
               ) : (
                 <span
                   className="checklist-item-title"
-                  title={task.done ? undefined : 'Double-click to rename'}
+                  title={task.done ? undefined : "Double-click to rename"}
                   onDoubleClick={
                     task.done ? undefined : () => setEditing({ id: item.id, title: item.title })
                   }
@@ -175,18 +174,13 @@ export function TaskChecklist({
             type="text"
             value={draft}
             aria-label={`Add sub-step to ${task.title}`}
-            placeholder={items.length === 0 ? 'Add a sub-step...' : 'Add another step...'}
-            onChange={e => setDraft(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
+            placeholder={items.length === 0 ? "Add a sub-step..." : "Add another step..."}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
                 e.preventDefault();
                 submit();
-              } else if (
-                e.key === 'Backspace' &&
-                !e.repeat &&
-                draft === '' &&
-                items.length > 0
-              ) {
+              } else if (e.key === "Backspace" && !e.repeat && draft === "" && items.length > 0) {
                 // Only a fresh press removes the last step: holding Backspace to clear the
                 // draft must not keep deleting steps once the field is empty.
                 const last = items[items.length - 1];

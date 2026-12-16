@@ -1,5 +1,5 @@
-export type QuestColor = 'rose' | 'violet' | 'green' | 'teal' | 'glacier';
-export const questColors: QuestColor[] = ['rose', 'violet', 'green', 'teal', 'glacier'];
+export type QuestColor = "rose" | "violet" | "green" | "teal" | "glacier";
+export const questColors: QuestColor[] = ["rose", "violet", "green", "teal", "glacier"];
 
 /** A North Star: one of (at most) three long-term directions every task points to. */
 export type Quest = {
@@ -51,13 +51,13 @@ export type ActiveTimer = {
 /** Day of week matching Date.prototype.getDay(): 0 = Sun, 1 = Mon ... 6 = Sat */
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-export type RoutineIntervalUnit = 'days' | 'weeks' | 'months';
+export type RoutineIntervalUnit = "days" | "weeks" | "months";
 
 export type RoutineSchedule =
-  | { type: 'daily' }
-  | { type: 'weekdays' }
-  | { type: 'days'; days: WeekdayIndex[] }
-  | { type: 'interval'; every: number; unit: RoutineIntervalUnit; startDate: string };
+  | { type: "daily" }
+  | { type: "weekdays" }
+  | { type: "days"; days: WeekdayIndex[] }
+  | { type: "interval"; every: number; unit: RoutineIntervalUnit; startDate: string };
 
 export type RoutineDayLog = {
   done: boolean;
@@ -146,7 +146,10 @@ export const DEFAULT_DAILY_FLOOR_GOAL = 3;
 export const MAX_NORTH_STARS = 3;
 export const MAX_DAY_START_HOUR = 6;
 export const DEFAULT_DAY_START_HOUR = 4;
-export const DEFAULT_SETTINGS: FocusSettings = { sound: true, dayStartHour: DEFAULT_DAY_START_HOUR };
+export const DEFAULT_SETTINGS: FocusSettings = {
+  sound: true,
+  dayStartHour: DEFAULT_DAY_START_HOUR,
+};
 export const MAX_OPEN_TASKS_PER_DAY = 5;
 export const DEFAULT_ROUTINE_MINUTES = 20;
 
@@ -154,7 +157,7 @@ const TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Validate a 24-hour 'HH:MM' time-of-day string. */
 export function isValidTimeHHMM(value: unknown): value is string {
-  return typeof value === 'string' && TIME_HHMM_RE.test(value.trim());
+  return typeof value === "string" && TIME_HHMM_RE.test(value.trim());
 }
 
 /** Sort routines chronologically by `scheduledTime` (timed routines first, then untimed in original order). */
@@ -169,24 +172,24 @@ export function sortRoutinesByTime(routines: Routine[]): Routine[] {
       if (tb) return 1;
       return a.idx - b.idx;
     })
-    .map(item => item.r);
+    .map((item) => item.r);
 }
 
 const ROUTINE_DAY_ORDER: WeekdayIndex[] = [1, 2, 3, 4, 5, 6, 0];
 const ROUTINE_DAY_LABELS: Record<WeekdayIndex, string> = {
-  0: 'Sun',
-  1: 'Mon',
-  2: 'Tue',
-  3: 'Wed',
-  4: 'Thu',
-  5: 'Fri',
-  6: 'Sat',
+  0: "Sun",
+  1: "Mon",
+  2: "Tue",
+  3: "Wed",
+  4: "Thu",
+  5: "Fri",
+  6: "Sat",
 };
 
 /** Exact integer calendar days between two YYYY-MM-DD dates (DST-safe via UTC midnight). */
 export function calendarDaysBetween(startISO: string, targetISO: string): number {
-  const [y1, m1, d1] = startISO.split('-').map(Number);
-  const [y2, m2, d2] = targetISO.split('-').map(Number);
+  const [y1, m1, d1] = startISO.split("-").map(Number);
+  const [y2, m2, d2] = targetISO.split("-").map(Number);
   const utc1 = Date.UTC(y1!, m1! - 1, d1!);
   const utc2 = Date.UTC(y2!, m2! - 1, d2!);
   return Math.round((utc2 - utc1) / 86_400_000);
@@ -199,12 +202,12 @@ function daysInCalendarMonth(year: number, month1Based: number): number {
 /** Return true if a schedule matches `dateISO` (ignoring archive state). */
 export function matchesRoutineScheduleOnDate(schedule: RoutineSchedule, dateISO: string): boolean {
   if (!isValidDateISO(dateISO)) return false;
-  if (schedule.type === 'daily') return true;
-  if (schedule.type === 'weekdays') {
+  if (schedule.type === "daily") return true;
+  if (schedule.type === "weekdays") {
     const day = parseLocalDateISO(dateISO).getDay() as WeekdayIndex;
     return day >= 1 && day <= 5;
   }
-  if (schedule.type === 'days') {
+  if (schedule.type === "days") {
     const day = parseLocalDateISO(dateISO).getDay() as WeekdayIndex;
     return schedule.days.includes(day);
   }
@@ -214,15 +217,15 @@ export function matchesRoutineScheduleOnDate(schedule: RoutineSchedule, dateISO:
   const diffDays = calendarDaysBetween(schedule.startDate, dateISO);
   if (diffDays < 0) return false;
 
-  if (schedule.unit === 'days') {
+  if (schedule.unit === "days") {
     return diffDays % every === 0;
   }
-  if (schedule.unit === 'weeks') {
+  if (schedule.unit === "weeks") {
     return diffDays % (every * 7) === 0;
   }
   // Monthly interval: same day-of-month (clamped for shorter months like Feb 28)
-  const [y1, m1, d1] = schedule.startDate.split('-').map(Number);
-  const [y2, m2, d2] = dateISO.split('-').map(Number);
+  const [y1, m1, d1] = schedule.startDate.split("-").map(Number);
+  const [y2, m2, d2] = dateISO.split("-").map(Number);
   const monthDiff = (y2! - y1!) * 12 + (m2! - m1!);
   if (monthDiff < 0 || monthDiff % every !== 0) return false;
   const clampedDay = Math.min(d1!, daysInCalendarMonth(y2!, m2!));
@@ -244,12 +247,14 @@ export function getNextScheduledDates(
   if (!isValidDateISO(fromISO) || count <= 0) return [];
   const results: string[] = [];
   const startCursor =
-    schedule.type === 'interval' && isValidDateISO(schedule.startDate) && schedule.startDate > fromISO
+    schedule.type === "interval" &&
+    isValidDateISO(schedule.startDate) &&
+    schedule.startDate > fromISO
       ? schedule.startDate
       : fromISO;
 
   // Bounded search window (up to 400 days or 3 years for multi-month intervals)
-  const maxDays = schedule.type === 'interval' && schedule.unit === 'months' ? 1100 : 400;
+  const maxDays = schedule.type === "interval" && schedule.unit === "months" ? 1100 : 400;
   for (let offset = 0; offset <= maxDays && results.length < count; offset += 1) {
     const candidate = addDaysISO(startCursor, offset);
     if (matchesRoutineScheduleOnDate(schedule, candidate)) {
@@ -261,23 +266,23 @@ export function getNextScheduledDates(
 
 /** Human-readable compact schedule label for routine badges (e.g. "Daily", "Every 2 days", "Mon · Wed · Fri"). */
 export function formatRoutineSchedule(schedule: RoutineSchedule): string {
-  if (schedule.type === 'daily') return 'Daily';
-  if (schedule.type === 'weekdays') return 'Weekdays';
-  if (schedule.type === 'interval') {
+  if (schedule.type === "daily") return "Daily";
+  if (schedule.type === "weekdays") return "Weekdays";
+  if (schedule.type === "interval") {
     const every = Math.max(1, Math.floor(schedule.every));
-    if (schedule.unit === 'days') {
-      return every === 1 ? 'Daily' : `Every ${every} days`;
+    if (schedule.unit === "days") {
+      return every === 1 ? "Daily" : `Every ${every} days`;
     }
-    if (schedule.unit === 'weeks') {
-      return every === 1 ? 'Weekly' : `Every ${every} wks`;
+    if (schedule.unit === "weeks") {
+      return every === 1 ? "Weekly" : `Every ${every} wks`;
     }
-    return every === 1 ? 'Monthly' : `Every ${every} mos`;
+    return every === 1 ? "Monthly" : `Every ${every} mos`;
   }
-  const sorted = ROUTINE_DAY_ORDER.filter(d => schedule.days.includes(d));
-  if (sorted.length === 7) return 'Daily';
-  if (sorted.length === 5 && sorted.every(d => d >= 1 && d <= 5)) return 'Weekdays';
-  if (sorted.length === 0) return 'Custom';
-  return sorted.map(d => ROUTINE_DAY_LABELS[d]).join(' · ');
+  const sorted = ROUTINE_DAY_ORDER.filter((d) => schedule.days.includes(d));
+  if (sorted.length === 7) return "Daily";
+  if (sorted.length === 5 && sorted.every((d) => d >= 1 && d <= 5)) return "Weekdays";
+  if (sorted.length === 0) return "Custom";
+  return sorted.map((d) => ROUTINE_DAY_LABELS[d]).join(" · ");
 }
 
 /** Total committed rough/tracked seconds for a routine within `dateSet`. */
@@ -301,7 +306,10 @@ export function routineTotalSeconds(routine: Routine): number {
 }
 
 /** Completed checkoffs for a routine within `dateSet`. */
-export function routineCompletedCountOnDates(routine: Routine, dateSet: ReadonlySet<string>): number {
+export function routineCompletedCountOnDates(
+  routine: Routine,
+  dateSet: ReadonlySet<string>,
+): number {
   let count = 0;
   for (const [dateISO, log] of Object.entries(routine.logsByDate)) {
     if (dateSet.has(dateISO) && log?.done) count += 1;
@@ -359,36 +367,36 @@ export function canScheduleOpenTaskOnDate(
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const LONG_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  weekday: 'long',
-  month: 'long',
-  day: 'numeric',
+const LONG_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
 });
-const SHORT_WEEKDAY_FORMATTER = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
-const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
-const SHORT_MONTH_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short' });
-const SHORT_MONTH_DAY_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
+const SHORT_WEEKDAY_FORMATTER = new Intl.DateTimeFormat("en-US", { weekday: "short" });
+const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" });
+const SHORT_MONTH_FORMATTER = new Intl.DateTimeFormat("en-US", { month: "short" });
+const SHORT_MONTH_DAY_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
 });
 
 /** Format a local Date into a calendar-safe YYYY-MM-DD string. */
 export function toLocalDateISO(date: Date = new Date()): string {
   const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
 /** Clamp any value to a valid day-start hour (integer 0..MAX_DAY_START_HOUR). */
 export function normalizeDayStartHour(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_DAY_START_HOUR;
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_DAY_START_HOUR;
   return Math.min(MAX_DAY_START_HOUR, Math.max(0, Math.floor(value)));
 }
 
 /** The day-start hour stored in `data` (or the default). */
-export function dayStartHourOf(data: Pick<QuestData, 'settings'>): number {
+export function dayStartHourOf(data: Pick<QuestData, "settings">): number {
   return normalizeDayStartHour(data.settings?.dayStartHour);
 }
 
@@ -397,7 +405,7 @@ export function dayStartHourOf(data: Pick<QuestData, 'settings'>): number {
  * moment falls before `dayStartHour` (e.g. 01:30 with a 4:00 day start counts as yesterday).
  */
 export function focusDayISO(at: Date | number = new Date(), dayStartHour: number = 0): string {
-  const d = typeof at === 'number' ? new Date(at) : at;
+  const d = typeof at === "number" ? new Date(at) : at;
   const hour = normalizeDayStartHour(dayStartHour);
   if (hour > 0 && d.getHours() < hour) {
     return toLocalDateISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12));
@@ -407,8 +415,8 @@ export function focusDayISO(at: Date | number = new Date(), dayStartHour: number
 
 /** Validate a YYYY-MM-DD calendar date string without timezone drift. */
 export function isValidDateISO(value: unknown): value is string {
-  if (typeof value !== 'string' || !ISO_DATE_RE.test(value)) return false;
-  const [yStr, mStr, dStr] = value.split('-');
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value)) return false;
+  const [yStr, mStr, dStr] = value.split("-");
   const y = Number(yStr);
   const m = Number(mStr);
   const d = Number(dStr);
@@ -418,7 +426,7 @@ export function isValidDateISO(value: unknown): value is string {
 
 /** Parse a local calendar ISO string into a Date at local midnight. */
 export function parseLocalDateISO(iso: string): Date {
-  const [yStr, mStr, dStr] = iso.split('-');
+  const [yStr, mStr, dStr] = iso.split("-");
   return new Date(Number(yStr), Number(mStr) - 1, Number(dStr));
 }
 
@@ -443,7 +451,7 @@ export function getWeekDaysISO(todayISO: string, weekOffset = 0): string[] {
 
 /** Format an ISO date for the Home header (e.g. "Wednesday, November 18"). */
 export function formatLongDate(iso: string): string {
-  if (!isValidDateISO(iso)) return '';
+  if (!isValidDateISO(iso)) return "";
   return LONG_DATE_FORMATTER.format(parseLocalDateISO(iso));
 }
 
@@ -460,7 +468,7 @@ export function formatPlanDayParts(iso: string): { weekday: string; dayNumber: n
 export function formatWeekHeading(weekDays: string[]): string {
   const firstISO = weekDays[0];
   const lastISO = weekDays[weekDays.length - 1];
-  if (!firstISO || !lastISO) return '';
+  if (!firstISO || !lastISO) return "";
   const first = parseLocalDateISO(firstISO);
   const last = parseLocalDateISO(lastISO);
   if (first.getFullYear() === last.getFullYear() && first.getMonth() === last.getMonth()) {
@@ -489,9 +497,27 @@ export function getDaySelectOptions(todayISO: string, currentDate: string | null
 
 /** Neutral placeholder North Stars. Rename them in the app to your own three directions. */
 export const initialQuests: Quest[] = [
-  { id: 'north-1', name: 'North Star 1', color: 'violet', archived: false, why: 'Why this direction matters to you' },
-  { id: 'north-2', name: 'North Star 2', color: 'teal', archived: false, why: 'Why this direction matters to you' },
-  { id: 'north-3', name: 'North Star 3', color: 'green', archived: false, why: 'Why this direction matters to you' },
+  {
+    id: "north-1",
+    name: "North Star 1",
+    color: "violet",
+    archived: false,
+    why: "Why this direction matters to you",
+  },
+  {
+    id: "north-2",
+    name: "North Star 2",
+    color: "teal",
+    archived: false,
+    why: "Why this direction matters to you",
+  },
+  {
+    id: "north-3",
+    name: "North Star 3",
+    color: "green",
+    archived: false,
+    why: "Why this direction matters to you",
+  },
 ];
 
 const makeSeedTask = (
@@ -520,42 +546,42 @@ export function createSeedTasks(todayISO: string = toLocalDateISO()): Task[] {
   const dPlus2 = addDaysISO(todayISO, 2);
 
   return [
-    makeSeedTask('design', 'Outline the next milestone', 'north-1', false, todayISO, [
-      { id: 'design-1', title: 'Collect inputs', done: true },
-      { id: 'design-2', title: 'Draft the outline', done: false },
-      { id: 'design-3', title: 'Pick the first concrete step', done: false },
+    makeSeedTask("design", "Outline the next milestone", "north-1", false, todayISO, [
+      { id: "design-1", title: "Collect inputs", done: true },
+      { id: "design-2", title: "Draft the outline", done: false },
+      { id: "design-3", title: "Pick the first concrete step", done: false },
     ]),
-    makeSeedTask('impression', 'Clear one blocker', 'north-1', false, todayISO),
-    makeSeedTask('essay', 'Review this week’s notes', 'north-2', false, todayISO),
-    makeSeedTask('run', 'Practice a new skill for 30 minutes', 'north-3', false, todayISO),
-    makeSeedTask('chapter', 'Read a chapter, take a few notes', 'north-3', true, todayISO),
-    makeSeedTask('ideas', 'Write down three ideas worth pursuing', 'north-1', true, todayISO),
-    makeSeedTask('explore', 'Explore three directions', 'north-1', true, dMinus2),
-    makeSeedTask('read', 'Prepare for the next session', 'north-2', true, dMinus2),
-    makeSeedTask('prototype', 'Build a first rough version', 'north-1', true, dMinus1),
-    makeSeedTask('hills', 'Summarize one topic on a single page', 'north-2', true, dMinus1),
-    makeSeedTask('polish', 'Polish the details that matter', 'north-1', false, dPlus1),
-    makeSeedTask('publish', 'Hand in the weekly assignment', 'north-2', false, dPlus1),
-    makeSeedTask('longrun', 'Deep-dive into something new', 'north-3', false, dPlus2),
-    makeSeedTask('book', 'A slow morning with a good book', 'north-3', false, dPlus2),
+    makeSeedTask("impression", "Clear one blocker", "north-1", false, todayISO),
+    makeSeedTask("essay", "Review this week’s notes", "north-2", false, todayISO),
+    makeSeedTask("run", "Practice a new skill for 30 minutes", "north-3", false, todayISO),
+    makeSeedTask("chapter", "Read a chapter, take a few notes", "north-3", true, todayISO),
+    makeSeedTask("ideas", "Write down three ideas worth pursuing", "north-1", true, todayISO),
+    makeSeedTask("explore", "Explore three directions", "north-1", true, dMinus2),
+    makeSeedTask("read", "Prepare for the next session", "north-2", true, dMinus2),
+    makeSeedTask("prototype", "Build a first rough version", "north-1", true, dMinus1),
+    makeSeedTask("hills", "Summarize one topic on a single page", "north-2", true, dMinus1),
+    makeSeedTask("polish", "Polish the details that matter", "north-1", false, dPlus1),
+    makeSeedTask("publish", "Hand in the weekly assignment", "north-2", false, dPlus1),
+    makeSeedTask("longrun", "Deep-dive into something new", "north-3", false, dPlus2),
+    makeSeedTask("book", "A slow morning with a good book", "north-3", false, dPlus2),
   ];
 }
 
 export function seedData(todayISO: string = toLocalDateISO()): QuestData {
   return {
     version: 5,
-    quests: initialQuests.map(q => ({ ...q })),
+    quests: initialQuests.map((q) => ({ ...q })),
     tasks: createSeedTasks(todayISO),
-    activeTimer: { taskId: 'design', startedAtTimestamp: null },
+    activeTimer: { taskId: "design", startedAtTimestamp: null },
     weeklyFloorGoal: DEFAULT_WEEKLY_FLOOR_GOAL,
     dailyFloorGoal: DEFAULT_DAILY_FLOOR_GOAL,
   };
 }
 
 /** Count of a task's checklist steps (done / total). */
-export function checklistProgress(task: Pick<Task, 'checklist'>): { done: number; total: number } {
+export function checklistProgress(task: Pick<Task, "checklist">): { done: number; total: number } {
   const list = task.checklist ?? [];
-  return { done: list.filter(i => i.done).length, total: list.length };
+  return { done: list.filter((i) => i.done).length, total: list.length };
 }
 
 export type DayScorecard = DailyReviewSnapshot & {
@@ -591,7 +617,7 @@ export function computeDayScorecard(
     const secs = taskSecondsOnDates(task, dateSet);
     if (secs > 0) {
       focusSeconds += secs;
-      const key = task.questId || '__none__';
+      const key = task.questId || "__none__";
       byNorthStar[key] = (byNorthStar[key] ?? 0) + secs;
     }
   }
@@ -604,7 +630,7 @@ export function computeDayScorecard(
     const secs = log && log.seconds > 0 ? Math.floor(log.seconds) : 0;
     if (secs > 0) {
       focusSeconds += secs;
-      const key = routine.questId || '__none__';
+      const key = routine.questId || "__none__";
       byNorthStar[key] = (byNorthStar[key] ?? 0) + secs;
     }
   }
@@ -638,20 +664,20 @@ export function computeDayScorecard(
  * A task carried over unfinished from that day (`missedOn`) means the day wasn't won.
  */
 export function isDayWon(tasks: Task[], dateISO: string): boolean {
-  const planned = tasks.filter(t => t.scheduledDate === dateISO);
+  const planned = tasks.filter((t) => t.scheduledDate === dateISO);
   const missed = tasks.some(
-    t => t.missedOn?.includes(dateISO) && !(t.done && t.completedOn === dateISO),
+    (t) => t.missedOn?.includes(dateISO) && !(t.done && t.completedOn === dateISO),
   );
-  return !missed && planned.length > 0 && planned.every(t => t.done);
+  return !missed && planned.length > 0 && planned.every((t) => t.done);
 }
 
 /** Short label for a score: used on rings and history rows. */
 export function scoreLabel(score: number): string {
-  if (score >= 90) return 'Outstanding';
-  if (score >= 75) return 'Strong';
-  if (score >= 50) return 'Solid';
-  if (score >= 25) return 'Slow';
-  return 'Off day';
+  if (score >= 90) return "Outstanding";
+  if (score >= 75) return "Strong";
+  if (score >= 50) return "Solid";
+  if (score >= 25) return "Slow";
+  return "Off day";
 }
 
 /** Format seconds upward as MM:SS (or HH:MM:SS once >= 60 minutes). */
@@ -660,10 +686,10 @@ export function formatTime(seconds: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const r = s % 60;
-  const mm = m.toString().padStart(2, '0');
-  const ss = r.toString().padStart(2, '0');
+  const mm = m.toString().padStart(2, "0");
+  const ss = r.toString().padStart(2, "0");
   if (h > 0) {
-    const hh = h.toString().padStart(2, '0');
+    const hh = h.toString().padStart(2, "0");
     return `${hh}:${mm}:${ss}`;
   }
   return `${mm}:${ss}`;
@@ -689,7 +715,8 @@ export function sprintEndsAt(
 ): number | null {
   if (timer.taskId !== task.id || timer.startedAtTimestamp === null || task.done) return null;
   return (
-    timer.startedAtTimestamp + (sprint.minutes * 60 + sprint.baseSeconds - task.elapsedSeconds) * 1000
+    timer.startedAtTimestamp +
+    (sprint.minutes * 60 + sprint.baseSeconds - task.elapsedSeconds) * 1000
   );
 }
 
@@ -716,7 +743,12 @@ export function splitIntervalByLocalDate(
   while (remaining > 0 && guard < 400) {
     const dateISO = focusDayISO(cursor, hour);
     const day = parseLocalDateISO(dateISO);
-    const nextBoundary = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, hour).getTime();
+    const nextBoundary = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate() + 1,
+      hour,
+    ).getTime();
 
     if (effectiveEnd <= nextBoundary) {
       result[dateISO] = (result[dateISO] ?? 0) + remaining;
@@ -752,7 +784,7 @@ export function sumTimeByDate(map: Record<string, number> | undefined): number {
   if (!map) return 0;
   let total = 0;
   for (const val of Object.values(map)) {
-    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) {
       total += Math.floor(val);
     }
   }
@@ -768,7 +800,12 @@ export function mergeTimeByDate(
   for (const source of [base, delta]) {
     if (!source) continue;
     for (const [dateISO, val] of Object.entries(source)) {
-      if (!isValidDateISO(dateISO) || typeof val !== 'number' || !Number.isFinite(val) || val <= 0) {
+      if (
+        !isValidDateISO(dateISO) ||
+        typeof val !== "number" ||
+        !Number.isFinite(val) ||
+        val <= 0
+      ) {
         continue;
       }
       merged[dateISO] = (merged[dateISO] ?? 0) + Math.floor(val);
@@ -792,7 +829,7 @@ export function reconcileTimeByDate(
   const next: Record<string, number> = {};
   if (existing) {
     for (const [k, v] of Object.entries(existing)) {
-      if (isValidDateISO(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      if (isValidDateISO(k) && typeof v === "number" && Number.isFinite(v) && v > 0) {
         next[k] = Math.floor(v);
       }
     }
@@ -830,7 +867,7 @@ export function getTaskTimeByDate(task: Task): Record<string, number> {
     const clean: Record<string, number> = {};
     let hasEntries = false;
     for (const [k, v] of Object.entries(task.timeByDate)) {
-      if (isValidDateISO(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      if (isValidDateISO(k) && typeof v === "number" && Number.isFinite(v) && v > 0) {
         clean[k] = Math.floor(v);
         hasEntries = true;
       }
@@ -881,7 +918,7 @@ export function tasksWithLiveTimer(
   const delta = splitIntervalByLocalDate(startedAtTimestamp, now, dayStartHour);
   const deltaSeconds = sumTimeByDate(delta);
   if (deltaSeconds <= 0) return tasks;
-  return tasks.map(task => {
+  return tasks.map((task) => {
     if (task.id !== taskId || task.done) return task;
     const timeByDate = mergeTimeByDate(getTaskTimeByDate(task), delta);
     return { ...task, timeByDate, elapsedSeconds: task.elapsedSeconds + deltaSeconds };
@@ -915,16 +952,19 @@ export function hoursFor(
 /** Up to 3 incomplete tasks scheduled for today (excluding the active task). */
 export function upNext(tasks: Task[], activeId: string | null, todayISO: string): Task[] {
   return tasks
-    .filter(x => !x.done && x.scheduledDate !== null && x.scheduledDate <= todayISO && x.id !== activeId)
+    .filter(
+      (x) =>
+        !x.done && x.scheduledDate !== null && x.scheduledDate <= todayISO && x.id !== activeId,
+    )
     .slice(0, 3);
 }
 
 export function parseDuration(input: string): number | null {
   const v = input.trim();
   if (!v) return null;
-  const rawParts = v.split(':');
+  const rawParts = v.split(":");
   const parts = rawParts.map(Number);
-  if (parts.some(n => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
   const [a = 0, b = 0, c = 0] = parts;
   if (parts.length === 1) return Math.round(a * 60);
   if (parts.length === 2) return a * 60 + b;
@@ -945,14 +985,14 @@ export function completedStepsForQuest(
   routines: Routine[] = [],
 ): number {
   const historical =
-    typeof quest.historicalCompletedSteps === 'number' &&
+    typeof quest.historicalCompletedSteps === "number" &&
     Number.isFinite(quest.historicalCompletedSteps) &&
     quest.historicalCompletedSteps > 0
       ? Math.floor(quest.historicalCompletedSteps)
       : 0;
-  const doneCount = tasks.filter(t => t.questId === quest.id && t.done).length;
+  const doneCount = tasks.filter((t) => t.questId === quest.id && t.done).length;
   const routineDoneCount = routines
-    .filter(r => r.questId === quest.id)
+    .filter((r) => r.questId === quest.id)
     .reduce((sum, r) => sum + routineTotalCompletedCount(r), 0);
   return historical + doneCount + routineDoneCount;
 }
@@ -983,7 +1023,7 @@ export function completedSecondsForQuest(
 /** Format cumulative completed step label with proper singular/plural grammar. */
 export function formatCompletedSteps(count: number): string {
   const safe = Math.max(0, Math.floor(count));
-  return `${safe} ${safe === 1 ? 'step' : 'steps'} completed`;
+  return `${safe} ${safe === 1 ? "step" : "steps"} completed`;
 }
 
 /** Format completed quest duration as muted compact hours (or minutes if < 0.05h). */
@@ -1012,7 +1052,7 @@ export function computeQuestEffortMetrics(
   tasks: Task[],
   routines: Routine[] = [],
 ): Map<string, QuestEffortMetrics> {
-  const rows = activeQuests.map(quest => ({
+  const rows = activeQuests.map((quest) => ({
     id: quest.id,
     completedSteps: completedStepsForQuest(quest, tasks, routines),
     completedSeconds: completedSecondsForQuest(quest.id, tasks, routines),
@@ -1038,8 +1078,8 @@ export function getWeekDaysFromStartISO(weekStartISO: string): string[] {
 
 /** Format seconds into human-readable hours & minutes for Review displays (e.g. "2h 55m", "45m", "0m"). */
 export function formatDurationHM(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0m';
-  if (seconds < 60) return '<1m';
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0m";
+  if (seconds < 60) return "<1m";
   const totalMinutes = Math.round(seconds / 60);
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
@@ -1050,8 +1090,8 @@ export function formatDurationHM(seconds: number): string {
 
 /** Format signed duration difference vs previous week (e.g. "+1h 20m", "-35m", "0m"). */
 export function formatSignedDurationDelta(deltaSeconds: number): string {
-  if (!Number.isFinite(deltaSeconds) || Math.abs(deltaSeconds) < 30) return '0m';
-  const sign = deltaSeconds > 0 ? '+' : '-';
+  if (!Number.isFinite(deltaSeconds) || Math.abs(deltaSeconds) < 30) return "0m";
+  const sign = deltaSeconds > 0 ? "+" : "-";
   return `${sign}${formatDurationHM(Math.abs(deltaSeconds))}`;
 }
 
@@ -1063,7 +1103,8 @@ export function formatWeekRangeLabel(weekStartISO: string, todayISO: string): st
 
   const startMonth = SHORT_MONTH_FORMATTER.format(start);
   const endMonth = SHORT_MONTH_FORMATTER.format(end);
-  const sameMonth = start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth();
+  const sameMonth =
+    start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth();
   const sameYearAsToday = start.getFullYear() === todayYear && end.getFullYear() === todayYear;
 
   if (sameMonth) {
@@ -1093,8 +1134,8 @@ export function formatWeekRelativeTag(weekStartISO: string, todayISO: string): s
   const targetStart = parseLocalDateISO(weekStartISO);
   const diffDays = Math.round((currentStart.getTime() - targetStart.getTime()) / 86_400_000);
   const diffWeeks = Math.round(diffDays / 7);
-  if (diffWeeks === 0) return 'This week';
-  if (diffWeeks === 1) return 'Last week';
+  if (diffWeeks === 0) return "This week";
+  if (diffWeeks === 1) return "Last week";
   if (diffWeeks >= 2 && diffWeeks <= 8) return `${diffWeeks}w ago`;
   return null;
 }
@@ -1323,7 +1364,7 @@ export function computeWeeklyReview(
   const weekTotals = new Map<string, { seconds: number; steps: number }>();
 
   for (const task of tasks) {
-    const qKey = task.questId || '__none__';
+    const qKey = task.questId || "__none__";
 
     // 1. Attribute committed time strictly to the local calendar dates it was worked
     for (const [dateISO, secs] of Object.entries(getTaskTimeByDate(task))) {
@@ -1385,7 +1426,7 @@ export function computeWeeklyReview(
 
   // 3. Attribute fixed/recurring routine logs identically to their recorded calendar dates
   for (const routine of routines) {
-    const qKey = routine.questId || '__none__';
+    const qKey = routine.questId || "__none__";
     for (const [dateISO, log] of Object.entries(routine.logsByDate)) {
       if (!isValidDateISO(dateISO) || !log) continue;
       const secs = log.seconds > 0 ? Math.floor(log.seconds) : 0;
@@ -1419,32 +1460,29 @@ export function computeWeeklyReview(
     }
   }
 
-  const days: ReviewDaySummary[] = weekDays.map(dateISO => {
+  const days: ReviewDaySummary[] = weekDays.map((dateISO) => {
     const { weekday, dayNumber } = formatPlanDayParts(dateISO);
     const entries = Array.from(dayTaskEntriesMap.get(dateISO)?.values() ?? []).sort(
       (a, b) =>
-        b.secondsOnDay - a.secondsOnDay ||
-        Number(b.completedOnDay) - Number(a.completedOnDay),
+        b.secondsOnDay - a.secondsOnDay || Number(b.completedOnDay) - Number(a.completedOnDay),
     );
     const daySeconds = entries.reduce((sum, e) => sum + e.secondsOnDay, 0);
-    const dayCompletedSteps = entries.filter(e => e.completedOnDay).length;
+    const dayCompletedSteps = entries.filter((e) => e.completedOnDay).length;
     return {
       dateISO,
       weekday,
       dayNumber,
       totalSeconds: daySeconds,
       completedSteps: dayCompletedSteps,
-      tasks: entries.map(e => e.task).filter((t): t is Task => Boolean(t)),
+      tasks: entries.map((e) => e.task).filter((t): t is Task => Boolean(t)),
       taskEntries: entries,
       isToday: dateISO === todayISO,
       isFuture: dateISO > todayISO,
     };
   });
 
-  const elapsedDaysInWeek = isCurrentWeek
-    ? Math.max(1, days.filter(d => !d.isFuture).length)
-    : 7;
-  const activeDaysCount = days.filter(d => d.totalSeconds > 0 || d.completedSteps > 0).length;
+  const elapsedDaysInWeek = isCurrentWeek ? Math.max(1, days.filter((d) => !d.isFuture).length) : 7;
+  const activeDaysCount = days.filter((d) => d.totalSeconds > 0 || d.completedSteps > 0).length;
   const dailyAverageSeconds = Math.round(totalSeconds / elapsedDaysInWeek);
 
   let peakDay: ReviewDaySummary | null = null;
@@ -1459,10 +1497,10 @@ export function computeWeeklyReview(
     }
   }
 
-  const questLookup = new Map(quests.map(q => [q.id, q]));
+  const questLookup = new Map(quests.map((q) => [q.id, q]));
   const questBreakdown: ReviewQuestSummary[] = [];
   for (const [qKey, bucket] of questBuckets.entries()) {
-    const quest = qKey === '__none__' ? undefined : questLookup.get(qKey);
+    const quest = qKey === "__none__" ? undefined : questLookup.get(qKey);
     const sharePercent =
       totalSeconds > 0
         ? (bucket.seconds / totalSeconds) * 100
@@ -1471,8 +1509,8 @@ export function computeWeeklyReview(
           : 0;
     questBreakdown.push({
       questId: qKey,
-      name: quest?.name ?? 'General',
-      color: quest?.color ?? 'glacier',
+      name: quest?.name ?? "General",
+      color: quest?.color ?? "glacier",
       totalSeconds: bucket.seconds,
       completedSteps: bucket.steps,
       sharePercent,
@@ -1557,7 +1595,7 @@ export type InlineQuestTagResult = {
  * and the title with matched `#tag` tokens stripped.
  */
 export function parseInlineQuestTag(input: string, activeQuests: Quest[]): InlineQuestTagResult {
-  const candidates = activeQuests.filter(q => !q.archived);
+  const candidates = activeQuests.filter((q) => !q.archived);
   if (!input || candidates.length === 0) {
     return { quest: null, cleanTitle: input.trim() };
   }
@@ -1589,11 +1627,11 @@ export function parseInlineQuestTag(input: string, activeQuests: Quest[]): Inlin
       const words = nameLower.split(/[\s&/·_-]+/).filter(Boolean);
 
       let score = 0;
-      if (nameLower === query || words.some(w => w === query)) {
+      if (nameLower === query || words.some((w) => w === query)) {
         score = 3;
       } else if (nameLower.startsWith(query)) {
         score = 2;
-      } else if (words.some(w => w.startsWith(query))) {
+      } else if (words.some((w) => w.startsWith(query))) {
         score = 1;
       }
 
@@ -1616,7 +1654,7 @@ export function parseInlineQuestTag(input: string, activeQuests: Quest[]): Inlin
     return { quest: null, cleanTitle: input.trim() };
   }
 
-  let result = '';
+  let result = "";
   let cursor = 0;
   for (const { start, end } of removals) {
     result += input.slice(cursor, start);
@@ -1626,6 +1664,6 @@ export function parseInlineQuestTag(input: string, activeQuests: Quest[]): Inlin
 
   return {
     quest: matchedQuest,
-    cleanTitle: result.replace(/\s{2,}/g, ' ').trim(),
+    cleanTitle: result.replace(/\s{2,}/g, " ").trim(),
   };
 }

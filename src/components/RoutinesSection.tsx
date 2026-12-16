@@ -1,16 +1,16 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { Check, ChevronDown, Clock, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useEffect, useId, useMemo, useState } from "react";
+import { Check, ChevronDown, Clock, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useQuest } from '@/components/quest-state';
-import { QuestBadge } from '@/components/quest-workspace';
+} from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useQuest } from "@/components/quest-state";
+import { QuestBadge } from "@/components/quest-workspace";
 import {
   addDaysISO,
   DEFAULT_ROUTINE_MINUTES,
@@ -26,24 +26,24 @@ import {
   type RoutineIntervalUnit,
   type RoutineSchedule,
   type WeekdayIndex,
-} from '@/lib/quest-model';
+} from "@/lib/quest-model";
 
 const WEEKDAY_CHOICES: Array<{ day: WeekdayIndex; short: string; full: string }> = [
-  { day: 1, short: 'M', full: 'Monday' },
-  { day: 2, short: 'T', full: 'Tuesday' },
-  { day: 3, short: 'W', full: 'Wednesday' },
-  { day: 4, short: 'T', full: 'Thursday' },
-  { day: 5, short: 'F', full: 'Friday' },
-  { day: 6, short: 'S', full: 'Saturday' },
-  { day: 0, short: 'S', full: 'Sunday' },
+  { day: 1, short: "M", full: "Monday" },
+  { day: 2, short: "T", full: "Tuesday" },
+  { day: 3, short: "W", full: "Wednesday" },
+  { day: 4, short: "T", full: "Thursday" },
+  { day: 5, short: "F", full: "Friday" },
+  { day: 6, short: "S", full: "Saturday" },
+  { day: 0, short: "S", full: "Sunday" },
 ];
 
 const QUICK_MINUTE_PRESETS = [10, 15, 20, 30, 45, 60];
 const INTERVAL_PRESETS: Array<{ label: string; every: number; unit: RoutineIntervalUnit }> = [
-  { label: 'Every 2 days', every: 2, unit: 'days' },
-  { label: 'Every 3 days', every: 3, unit: 'days' },
-  { label: 'Every 2 weeks', every: 2, unit: 'weeks' },
-  { label: 'Monthly', every: 1, unit: 'months' },
+  { label: "Every 2 days", every: 2, unit: "days" },
+  { label: "Every 3 days", every: 3, unit: "days" },
+  { label: "Every 2 weeks", every: 2, unit: "weeks" },
+  { label: "Monthly", every: 1, unit: "months" },
 ];
 
 function formatCompactMinutes(seconds: number): string {
@@ -74,14 +74,14 @@ export function RoutineDialog({
     deleteRoutine,
     lastSelectedQuestId,
   } = useQuest();
-  const [title, setTitle] = useState('');
-  const [questId, setQuestId] = useState('');
-  const [scheduleType, setScheduleType] = useState<RoutineSchedule['type']>('daily');
+  const [title, setTitle] = useState("");
+  const [questId, setQuestId] = useState("");
+  const [scheduleType, setScheduleType] = useState<RoutineSchedule["type"]>("daily");
   const [customDays, setCustomDays] = useState<WeekdayIndex[]>([1, 3, 5]);
-  const [intervalEvery, setIntervalEvery] = useState('2');
-  const [intervalUnit, setIntervalUnit] = useState<RoutineIntervalUnit>('days');
+  const [intervalEvery, setIntervalEvery] = useState("2");
+  const [intervalUnit, setIntervalUnit] = useState<RoutineIntervalUnit>("days");
   const [intervalStartDate, setIntervalStartDate] = useState(todayISO);
-  const [scheduledTime, setScheduledTime] = useState('');
+  const [scheduledTime, setScheduledTime] = useState("");
   const [minutesInput, setMinutesInput] = useState(String(DEFAULT_ROUTINE_MINUTES));
 
   const titleId = useId();
@@ -94,42 +94,43 @@ export function RoutineDialog({
 
   useEffect(() => {
     if (!open) return;
-    setTitle(routine?.title ?? '');
-    const defaultQuest = activeQuests.some(q => q.id === lastSelectedQuestId)
+    setTitle(routine?.title ?? "");
+    const defaultQuest = activeQuests.some((q) => q.id === lastSelectedQuestId)
       ? lastSelectedQuestId
-      : (activeQuests[0]?.id ?? '');
+      : (activeQuests[0]?.id ?? "");
     setQuestId(routine?.questId ?? defaultQuest);
-    setScheduleType(routine?.schedule.type ?? 'daily');
+    setScheduleType(routine?.schedule.type ?? "daily");
     setCustomDays(
-      routine?.schedule.type === 'days' && routine.schedule.days.length > 0
+      routine?.schedule.type === "days" && routine.schedule.days.length > 0
         ? routine.schedule.days
         : [1, 3, 5],
     );
-    if (routine?.schedule.type === 'interval') {
+    if (routine?.schedule.type === "interval") {
       setIntervalEvery(String(routine.schedule.every));
       setIntervalUnit(routine.schedule.unit);
       setIntervalStartDate(routine.schedule.startDate);
     } else {
-      setIntervalEvery('2');
-      setIntervalUnit('days');
+      setIntervalEvery("2");
+      setIntervalUnit("days");
       setIntervalStartDate(todayISO);
     }
-    setScheduledTime(routine?.scheduledTime ?? '');
+    setScheduledTime(routine?.scheduledTime ?? "");
     setMinutesInput(String(routine?.estimatedMinutes ?? DEFAULT_ROUTINE_MINUTES));
   }, [open, routine, todayISO]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const availableQuests = useMemo(
-    () => quests.filter(q => !q.archived || q.id === routine?.questId),
+    () => quests.filter((q) => !q.archived || q.id === routine?.questId),
     [quests, routine?.questId],
   );
 
   const parsedMinutes = Number(minutesInput);
-  const minutesInvalid = !Number.isFinite(parsedMinutes) || parsedMinutes < 0 || minutesInput.trim() === '';
-  const timeInvalid = scheduledTime.trim() !== '' && !isValidTimeHHMM(scheduledTime);
-  const daysInvalid = scheduleType === 'days' && customDays.length === 0;
+  const minutesInvalid =
+    !Number.isFinite(parsedMinutes) || parsedMinutes < 0 || minutesInput.trim() === "";
+  const timeInvalid = scheduledTime.trim() !== "" && !isValidTimeHHMM(scheduledTime);
+  const daysInvalid = scheduleType === "days" && customDays.length === 0;
   const parsedEvery = Number(intervalEvery);
   const intervalInvalid =
-    scheduleType === 'interval' &&
+    scheduleType === "interval" &&
     (!Number.isFinite(parsedEvery) ||
       !Number.isInteger(parsedEvery) ||
       parsedEvery < 1 ||
@@ -139,29 +140,27 @@ export function RoutineDialog({
     Boolean(title.trim()) && !minutesInvalid && !timeInvalid && !daysInvalid && !intervalInvalid;
 
   const toggleDay = (day: WeekdayIndex) => {
-    setCustomDays(prev =>
-      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day],
-    );
+    setCustomDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
   };
 
   const buildSchedule = (): RoutineSchedule => {
-    if (scheduleType === 'weekdays') return { type: 'weekdays' };
-    if (scheduleType === 'days') return { type: 'days', days: customDays };
-    if (scheduleType === 'interval') {
+    if (scheduleType === "weekdays") return { type: "weekdays" };
+    if (scheduleType === "days") return { type: "days", days: customDays };
+    if (scheduleType === "interval") {
       return {
-        type: 'interval',
+        type: "interval",
         every: Math.max(1, Math.min(365, Math.floor(parsedEvery || 2))),
         unit: intervalUnit,
         startDate: isValidDateISO(intervalStartDate) ? intervalStartDate : todayISO,
       };
     }
-    return { type: 'daily' };
+    return { type: "daily" };
   };
 
   const previewDates = useMemo(() => {
-    if (scheduleType !== 'interval' || intervalInvalid) return [];
+    if (scheduleType !== "interval" || intervalInvalid) return [];
     const sched: RoutineSchedule = {
-      type: 'interval',
+      type: "interval",
       every: Math.max(1, Math.min(365, Math.floor(parsedEvery))),
       unit: intervalUnit,
       startDate: intervalStartDate,
@@ -183,13 +182,7 @@ export function RoutineDialog({
         estimatedMinutes: mins,
       });
     } else {
-      addRoutine(
-        title.trim(),
-        questId,
-        schedule,
-        mins,
-        normalizedTime || undefined,
-      );
+      addRoutine(title.trim(), questId, schedule, mins, normalizedTime || undefined);
     }
     onOpenChange(false);
   };
@@ -198,11 +191,11 @@ export function RoutineDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="glass-dialog routine-dialog">
         <DialogHeader>
-          <DialogTitle>{routine ? 'Edit recurring task' : 'New recurring task'}</DialogTitle>
+          <DialogTitle>{routine ? "Edit recurring task" : "New recurring task"}</DialogTitle>
         </DialogHeader>
         <form
           className="menu-form"
-          onSubmit={e => {
+          onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}
@@ -213,7 +206,7 @@ export function RoutineDialog({
               id={titleId}
               autoFocus
               value={title}
-              onChange={e => setTitle(e.target.value)}
+              onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Daily Anki review, Morning run"
             />
           </label>
@@ -223,10 +216,10 @@ export function RoutineDialog({
               <select
                 id={questIdField}
                 value={questId}
-                onChange={e => setQuestId(e.target.value)}
+                onChange={(e) => setQuestId(e.target.value)}
               >
                 {availableQuests.length === 0 && <option value="">No North Star</option>}
-                {availableQuests.map(q => (
+                {availableQuests.map((q) => (
                   <option key={q.id} value={q.id}>
                     {q.name}
                   </option>
@@ -239,7 +232,7 @@ export function RoutineDialog({
                 id={timeId}
                 type="time"
                 value={scheduledTime}
-                onChange={e => setScheduledTime(e.target.value)}
+                onChange={(e) => setScheduledTime(e.target.value)}
                 aria-invalid={timeInvalid}
               />
             </label>
@@ -253,7 +246,7 @@ export function RoutineDialog({
               max={480}
               step={5}
               value={minutesInput}
-              onChange={e => setMinutesInput(e.target.value)}
+              onChange={(e) => setMinutesInput(e.target.value)}
               aria-invalid={minutesInvalid}
             />
           </label>
@@ -263,10 +256,10 @@ export function RoutineDialog({
             <div className="routine-schedule-tabs" role="radiogroup" aria-label="Repeat frequency">
               {(
                 [
-                  ['daily', 'Every day'],
-                  ['weekdays', 'Weekdays'],
-                  ['days', 'Specific days'],
-                  ['interval', 'Every N'],
+                  ["daily", "Every day"],
+                  ["weekdays", "Weekdays"],
+                  ["days", "Specific days"],
+                  ["interval", "Every N"],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -274,14 +267,14 @@ export function RoutineDialog({
                   type="button"
                   role="radio"
                   aria-checked={scheduleType === val}
-                  className={scheduleType === val ? 'active' : ''}
+                  className={scheduleType === val ? "active" : ""}
                   onClick={() => setScheduleType(val)}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            {scheduleType === 'days' && (
+            {scheduleType === "days" && (
               <div className="routine-weekday-row" role="group" aria-label="Days of the week">
                 {WEEKDAY_CHOICES.map(({ day, short, full }) => {
                   const active = customDays.includes(day);
@@ -291,7 +284,7 @@ export function RoutineDialog({
                       type="button"
                       aria-label={full}
                       aria-pressed={active}
-                      className={`routine-weekday-pill ${active ? 'selected' : ''}`}
+                      className={`routine-weekday-pill ${active ? "selected" : ""}`}
                       onClick={() => toggleDay(day)}
                     >
                       {short}
@@ -300,17 +293,20 @@ export function RoutineDialog({
                 })}
               </div>
             )}
-            {scheduleType === 'interval' && (
+            {scheduleType === "interval" && (
               <div className="routine-interval-panel">
-                <div className="routine-interval-presets" role="group" aria-label="Interval presets">
-                  {INTERVAL_PRESETS.map(preset => {
-                    const selected =
-                      parsedEvery === preset.every && intervalUnit === preset.unit;
+                <div
+                  className="routine-interval-presets"
+                  role="group"
+                  aria-label="Interval presets"
+                >
+                  {INTERVAL_PRESETS.map((preset) => {
+                    const selected = parsedEvery === preset.every && intervalUnit === preset.unit;
                     return (
                       <button
                         key={preset.label}
                         type="button"
-                        className={`routine-interval-preset ${selected ? 'selected' : ''}`}
+                        className={`routine-interval-preset ${selected ? "selected" : ""}`}
                         onClick={() => {
                           setIntervalEvery(String(preset.every));
                           setIntervalUnit(preset.unit);
@@ -331,7 +327,7 @@ export function RoutineDialog({
                       max={365}
                       step={1}
                       value={intervalEvery}
-                      onChange={e => setIntervalEvery(e.target.value)}
+                      onChange={(e) => setIntervalEvery(e.target.value)}
                       aria-invalid={intervalInvalid}
                     />
                   </label>
@@ -340,7 +336,7 @@ export function RoutineDialog({
                     <select
                       id={unitId}
                       value={intervalUnit}
-                      onChange={e => setIntervalUnit(e.target.value as RoutineIntervalUnit)}
+                      onChange={(e) => setIntervalUnit(e.target.value as RoutineIntervalUnit)}
                     >
                       <option value="days">days</option>
                       <option value="weeks">weeks</option>
@@ -353,13 +349,13 @@ export function RoutineDialog({
                       id={startDateId}
                       type="date"
                       value={intervalStartDate}
-                      onChange={e => setIntervalStartDate(e.target.value)}
+                      onChange={(e) => setIntervalStartDate(e.target.value)}
                     />
                   </label>
                 </div>
                 {previewDates.length > 0 && (
                   <p className="routine-preview-line tabular-nums">
-                    Sequence: {previewDates.map(d => formatShortDateLabel(d)).join(' · ')}
+                    Sequence: {previewDates.map((d) => formatShortDateLabel(d)).join(" · ")}
                   </p>
                 )}
               </div>
@@ -385,7 +381,7 @@ export function RoutineDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={!canSubmit}>
-              {routine ? 'Save' : 'Add recurring task'}
+              {routine ? "Save" : "Add recurring task"}
             </Button>
           </DialogFooter>
         </form>
@@ -415,14 +411,14 @@ function RoutineTimePopover({
   }, [open, currentMins]);
 
   const parsed = Number(draft);
-  const invalid = !Number.isFinite(parsed) || parsed < 0 || draft.trim() === '';
+  const invalid = !Number.isFinite(parsed) || parsed < 0 || draft.trim() === "";
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={`routine-time-pill tabular-nums ${isDone ? 'is-logged' : ''}`}
+          className={`routine-time-pill tabular-nums ${isDone ? "is-logged" : ""}`}
           aria-label={`Adjust rough time for ${routine.title}`}
           title={
             isDone
@@ -446,7 +442,7 @@ function RoutineTimePopover({
         className="glass-popover routine-time-popover"
       >
         <div className="routine-preset-grid" role="group" aria-label="Quick minutes">
-          {QUICK_MINUTE_PRESETS.map(mins => (
+          {QUICK_MINUTE_PRESETS.map((mins) => (
             <button
               key={mins}
               type="button"
@@ -462,7 +458,7 @@ function RoutineTimePopover({
         </div>
         <form
           className="routine-time-form"
-          onSubmit={e => {
+          onSubmit={(e) => {
             e.preventDefault();
             if (invalid) return;
             setRoutineDayMinutes(routine.id, Math.round(parsed), todayISO);
@@ -475,7 +471,7 @@ function RoutineTimePopover({
             max={480}
             aria-label={`Minutes spent on ${routine.title} today`}
             value={draft}
-            onChange={e => setDraft(e.target.value)}
+            onChange={(e) => setDraft(e.target.value)}
             aria-invalid={invalid}
             autoFocus
           />
@@ -496,9 +492,7 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
 
   const filteredActive = useMemo(
     () =>
-      activeRoutines.filter(
-        r => activeFilterQuest === 'all' || r.questId === activeFilterQuest,
-      ),
+      activeRoutines.filter((r) => activeFilterQuest === "all" || r.questId === activeFilterQuest),
     [activeRoutines, activeFilterQuest],
   );
 
@@ -506,7 +500,7 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
     () =>
       sortRoutinesByTime(
         filteredActive.filter(
-          r => isRoutineScheduledOnDate(r, todayISO) || Boolean(r.logsByDate[todayISO]?.done),
+          (r) => isRoutineScheduledOnDate(r, todayISO) || Boolean(r.logsByDate[todayISO]?.done),
         ),
       ),
     [filteredActive, todayISO],
@@ -516,13 +510,13 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
     () =>
       sortRoutinesByTime(
         filteredActive.filter(
-          r => !isRoutineScheduledOnDate(r, todayISO) && !r.logsByDate[todayISO]?.done,
+          (r) => !isRoutineScheduledOnDate(r, todayISO) && !r.logsByDate[todayISO]?.done,
         ),
       ),
     [filteredActive, todayISO],
   );
 
-  const doneCount = todayRoutines.filter(r => r.logsByDate[todayISO]?.done).length;
+  const doneCount = todayRoutines.filter((r) => r.logsByDate[todayISO]?.done).length;
   const tomorrowISO = addDaysISO(todayISO, 1);
 
   return (
@@ -532,7 +526,7 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
           type="button"
           className="routines-heading-toggle"
           aria-expanded={expanded}
-          onClick={() => setExpanded(v => !v)}
+          onClick={() => setExpanded((v) => !v)}
         >
           <span className="routines-heading-title">
             <Repeat aria-hidden="true" />
@@ -540,8 +534,8 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
             <span className="routine-uncapped-chip">Not counted in 5-task cap</span>
           </span>
           <span className="routines-heading-meta tabular-nums">
-            {todayRoutines.length > 0 ? `${doneCount}/${todayRoutines.length} today` : 'None today'}
-            <ChevronDown className={`done-chevron ${expanded ? 'expanded' : ''}`} />
+            {todayRoutines.length > 0 ? `${doneCount}/${todayRoutines.length} today` : "None today"}
+            <ChevronDown className={`done-chevron ${expanded ? "expanded" : ""}`} />
           </span>
         </button>
         <Button
@@ -559,7 +553,7 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
 
       {expanded && todayRoutines.length > 0 && (
         <div className="routine-list">
-          {todayRoutines.map(routine => {
+          {todayRoutines.map((routine) => {
             const log = routine.logsByDate[todayISO];
             const isDone = Boolean(log?.done);
             const loggedSeconds = log?.seconds ?? 0;
@@ -567,15 +561,12 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
             const isOffDayCompletion = !isRoutineScheduledOnDate(routine, todayISO) && isDone;
 
             return (
-              <article
-                key={routine.id}
-                className={`routine-card ${isDone ? 'is-done' : ''}`}
-              >
+              <article key={routine.id} className={`routine-card ${isDone ? "is-done" : ""}`}>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className={`task-check routine-check ${isDone ? 'checked' : ''}`}
-                  aria-label={`${isDone ? 'Uncheck' : 'Complete'} recurring task ${routine.title}`}
+                  className={`task-check routine-check ${isDone ? "checked" : ""}`}
+                  aria-label={`${isDone ? "Uncheck" : "Complete"} recurring task ${routine.title}`}
                   onClick={() => toggleRoutineDone(routine.id, todayISO)}
                 >
                   <Check />
@@ -596,7 +587,9 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
                   <div className="routine-card-meta">
                     <QuestBadge
                       questId={routine.questId}
-                      onChange={nextQuestId => updateRoutine(routine.id, { questId: nextQuestId })}
+                      onChange={(nextQuestId) =>
+                        updateRoutine(routine.id, { questId: nextQuestId })
+                      }
                     />
                     <span className="routine-schedule-chip">
                       {formatRoutineSchedule(routine.schedule)}
@@ -644,14 +637,16 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
             type="button"
             className="routine-offday-toggle"
             aria-expanded={showOffDay}
-            onClick={() => setShowOffDay(v => !v)}
+            onClick={() => setShowOffDay((v) => !v)}
           >
-            <span>Off-day routines · {offDayRoutines.length} (do early without shifting schedule)</span>
-            <ChevronDown className={`done-chevron ${showOffDay ? 'expanded' : ''}`} />
+            <span>
+              Off-day routines · {offDayRoutines.length} (do early without shifting schedule)
+            </span>
+            <ChevronDown className={`done-chevron ${showOffDay ? "expanded" : ""}`} />
           </button>
           {showOffDay && (
             <div className="routine-list routine-offday-list">
-              {offDayRoutines.map(routine => {
+              {offDayRoutines.map((routine) => {
                 const nextDate = getNextScheduledDates(routine.schedule, tomorrowISO, 1)[0];
                 return (
                   <article key={routine.id} className="routine-card is-offday">
@@ -678,7 +673,7 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
                       <div className="routine-card-meta">
                         <QuestBadge
                           questId={routine.questId}
-                          onChange={nextQuestId =>
+                          onChange={(nextQuestId) =>
                             updateRoutine(routine.id, { questId: nextQuestId })
                           }
                         />
@@ -721,7 +716,7 @@ export function RoutinesSection({ activeFilterQuest }: { activeFilterQuest: stri
       <RoutineDialog
         open={dialog.open}
         routine={dialog.routine}
-        onOpenChange={open => setDialog(d => ({ ...d, open }))}
+        onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}
       />
     </section>
   );

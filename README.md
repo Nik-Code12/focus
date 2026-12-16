@@ -17,7 +17,7 @@ Built around intentional constraints: organize long-term work under **3 North St
 ![Weekly Review](docs/screenshots/review.png)
 -->
 
-*Screenshots coming soon.*
+_Screenshots coming soon._
 
 ---
 
@@ -106,16 +106,16 @@ Before each push, `scripts/check-private-terms.mjs` checks the pushed files, eve
 
 ## Available Scripts
 
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Start the local Vite dev server on `http://127.0.0.1:8080` |
-| `npm run build` | Build the production web bundle (`dist/`) |
-| `npm run start:desktop` | Build and launch the native Electron desktop app |
-| `npm run electron` | Launch the Electron desktop app using an existing `dist/` build |
-| `npm run test` | Run the Vitest test suite once |
-| `npm run test:watch` | Run Vitest in watch mode |
-| `npm run lint` | Run ESLint across the codebase |
-| `npm run format` | Format files with Prettier |
+| Command                 | Description                                                     |
+| ----------------------- | --------------------------------------------------------------- |
+| `npm run dev`           | Start the local Vite dev server on `http://127.0.0.1:8080`      |
+| `npm run build`         | Build the production web bundle (`dist/`)                       |
+| `npm run start:desktop` | Build and launch the native Electron desktop app                |
+| `npm run electron`      | Launch the Electron desktop app using an existing `dist/` build |
+| `npm run test`          | Run the Vitest test suite once                                  |
+| `npm run test:watch`    | Run Vitest in watch mode                                        |
+| `npm run lint`          | Run ESLint across the codebase                                  |
+| `npm run format`        | Format files with Prettier                                      |
 
 ---
 

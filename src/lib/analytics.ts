@@ -9,7 +9,7 @@ import {
   type Quest,
   type Routine,
   type Task,
-} from '@/lib/quest-model';
+} from "@/lib/quest-model";
 
 /** Format a duration as "52h 37m", "45m" or "0m". */
 export function formatHoursMinutes(totalSeconds: number): string {
@@ -41,7 +41,7 @@ export function taskTotalSeconds(task: Task): number {
 
 /** Tasks with committed logged focus time (paused or completed). */
 export function loggedTasks(tasks: Task[]): Task[] {
-  return tasks.filter(t => taskTotalSeconds(t) > 0);
+  return tasks.filter((t) => taskTotalSeconds(t) > 0);
 }
 
 export function allTimeSeconds(tasks: Task[], routines: Routine[] = []): number {
@@ -69,8 +69,8 @@ export function secondsByQuest(
   routines: Routine[] = [],
 ): { byQuest: Map<string, number>; other: number } {
   const set = new Set(dates);
-  const ids = new Set(quests.map(q => q.id));
-  const byQuest = new Map<string, number>(quests.map(q => [q.id, 0]));
+  const ids = new Set(quests.map((q) => q.id));
+  const byQuest = new Map<string, number>(quests.map((q) => [q.id, 0]));
   let other = 0;
   for (const t of tasks) {
     const secs = taskSecondsOnDates(t, set);
@@ -93,8 +93,8 @@ export function allTimeSecondsByQuest(
   quests: Quest[],
   routines: Routine[] = [],
 ): { byQuest: Map<string, number>; other: number } {
-  const ids = new Set(quests.map(q => q.id));
-  const byQuest = new Map<string, number>(quests.map(q => [q.id, 0]));
+  const ids = new Set(quests.map((q) => q.id));
+  const byQuest = new Map<string, number>(quests.map((q) => [q.id, 0]));
   let other = 0;
   for (const t of tasks) {
     const secs = taskTotalSeconds(t);

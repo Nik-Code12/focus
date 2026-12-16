@@ -1,41 +1,41 @@
-export type RankingMode = 'pick-first' | 'order-all' | 'place-new';
-export type RankingLens = 'leverage' | 'consequence' | 'momentum';
+export type RankingMode = "pick-first" | "order-all" | "place-new";
+export type RankingLens = "leverage" | "consequence" | "momentum";
 
 export const RANKING_LENSES: Record<
   RankingLens,
   { id: RankingLens; label: string; question: string; hint: string }
 > = {
   leverage: {
-    id: 'leverage',
-    label: 'Leverage',
-    question: 'Which makes the rest of today easier — or heavier if left for later?',
-    hint: 'Surface the task that removes mental drag or unlocks momentum',
+    id: "leverage",
+    label: "Leverage",
+    question: "Which makes the rest of today easier — or heavier if left for later?",
+    hint: "Surface the task that removes mental drag or unlocks momentum",
   },
   consequence: {
-    id: 'consequence',
-    label: 'Consequence',
-    question: 'Which hurts more if it slips to tomorrow?',
-    hint: 'Break ties on deadline-heavy days',
+    id: "consequence",
+    label: "Consequence",
+    question: "Which hurts more if it slips to tomorrow?",
+    hint: "Break ties on deadline-heavy days",
   },
   momentum: {
-    id: 'momentum',
-    label: 'Momentum',
-    question: 'Which one can you actually start in the next 2 minutes?',
-    hint: 'Break resistance and get moving fast',
+    id: "momentum",
+    label: "Momentum",
+    question: "Which one can you actually start in the next 2 minutes?",
+    hint: "Break resistance and get moving fast",
   },
 };
 
-export const RANKING_LENS_ORDER: RankingLens[] = ['leverage', 'consequence', 'momentum'];
+export const RANKING_LENS_ORDER: RankingLens[] = ["leverage", "consequence", "momentum"];
 
 type PickFirstCore = {
-  kind: 'pick-first';
+  kind: "pick-first";
   kingId: string | null;
   challengers: string[];
   beatenIds: string[];
 };
 
 type InsertionCore = {
-  kind: 'insertion';
+  kind: "insertion";
   sorted: string[];
   queue: string[];
   low: number;
@@ -81,7 +81,7 @@ function finalizeSession(
   comparisonsDone: number,
   history: SessionSnapshot[],
 ): RankingSession {
-  if (core.kind === 'pick-first') {
+  if (core.kind === "pick-first") {
     const done = !core.kingId || core.challengers.length === 0;
     const currentPair: [string, string] | null =
       !done && core.kingId && core.challengers[0] ? [core.kingId, core.challengers[0]] : null;
@@ -110,7 +110,8 @@ function finalizeSession(
   const activeItem = core.queue[0];
   const mid = Math.floor((core.low + core.high) / 2);
   const pivot = core.sorted[mid];
-  const currentPair: [string, string] | null = !done && activeItem && pivot ? [activeItem, pivot] : null;
+  const currentPair: [string, string] | null =
+    !done && activeItem && pivot ? [activeItem, pivot] : null;
 
   return {
     mode,
@@ -138,7 +139,7 @@ function advanceInsertionIfConverged(core: InsertionCore): InsertionCore {
     high = sorted.length;
   }
 
-  return { kind: 'insertion', sorted, queue, low, high };
+  return { kind: "insertion", sorted, queue, low, high };
 }
 
 /**
@@ -154,9 +155,9 @@ export function createRankingSession(
 ): RankingSession {
   const uniquePending = Array.from(new Set(pendingIds));
 
-  if (mode === 'pick-first') {
+  if (mode === "pick-first") {
     const core: PickFirstCore = {
-      kind: 'pick-first',
+      kind: "pick-first",
       kingId: uniquePending[0] ?? null,
       challengers: uniquePending.slice(1),
       beatenIds: [],
@@ -164,14 +165,14 @@ export function createRankingSession(
     return finalizeSession(mode, core, [], 0, []);
   }
 
-  if (mode === 'place-new') {
+  if (mode === "place-new") {
     const rankedSet = new Set(alreadyRankedIds);
-    const sorted = uniquePending.filter(id => rankedSet.has(id));
-    const unranked = uniquePending.filter(id => !rankedSet.has(id));
+    const sorted = uniquePending.filter((id) => rankedSet.has(id));
+    const unranked = uniquePending.filter((id) => !rankedSet.has(id));
 
     if (sorted.length > 0 && unranked.length > 0) {
       const core: InsertionCore = advanceInsertionIfConverged({
-        kind: 'insertion',
+        kind: "insertion",
         sorted,
         queue: unranked,
         low: 0,
@@ -185,7 +186,7 @@ export function createRankingSession(
   const initialSorted = uniquePending.length > 0 ? [uniquePending[0]!] : [];
   const initialQueue = uniquePending.slice(1);
   const core: InsertionCore = advanceInsertionIfConverged({
-    kind: 'insertion',
+    kind: "insertion",
     sorted: initialSorted,
     queue: initialQueue,
     low: 0,
@@ -197,7 +198,7 @@ export function createRankingSession(
 /** Record the user's choice between Left (`'left'`) and Right (`'right'`) in the current pair. */
 export function answerRankingComparison(
   session: RankingSession,
-  winner: 'left' | 'right',
+  winner: "left" | "right",
 ): RankingSession {
   if (session.done || !session.currentPair) return session;
 
@@ -208,21 +209,21 @@ export function answerRankingComparison(
   };
   const nextHistory = [...session.history, snapshot];
 
-  if (session.core.kind === 'pick-first') {
+  if (session.core.kind === "pick-first") {
     const { kingId, challengers, beatenIds } = session.core;
     const challenger = challengers[0];
     if (!kingId || !challenger) return session;
 
     const nextCore: PickFirstCore =
-      winner === 'left'
+      winner === "left"
         ? {
-            kind: 'pick-first',
+            kind: "pick-first",
             kingId,
             challengers: challengers.slice(1),
             beatenIds: [...beatenIds, challenger],
           }
         : {
-            kind: 'pick-first',
+            kind: "pick-first",
             kingId: challenger,
             challengers: challengers.slice(1),
             beatenIds: [...beatenIds, kingId],
@@ -240,9 +241,9 @@ export function answerRankingComparison(
   const { sorted, queue, low, high } = session.core;
   const mid = Math.floor((low + high) / 2);
   // Left is `queue[0]` (new/active item); Right is `sorted[mid]` (existing pivot).
-  const nextBounds = winner === 'left' ? { low, high: mid } : { low: mid + 1, high };
+  const nextBounds = winner === "left" ? { low, high: mid } : { low: mid + 1, high };
   const nextCore = advanceInsertionIfConverged({
-    kind: 'insertion',
+    kind: "insertion",
     sorted,
     queue,
     low: nextBounds.low,
@@ -261,10 +262,10 @@ export function answerRankingComparison(
 /** Push one of the two currently compared tasks out of Today (deferred to Tomorrow). */
 export function deferTaskInSession(
   session: RankingSession,
-  side: 'left' | 'right',
+  side: "left" | "right",
 ): RankingSession {
   if (session.done || !session.currentPair) return session;
-  const targetId = side === 'left' ? session.currentPair[0] : session.currentPair[1];
+  const targetId = side === "left" ? session.currentPair[0] : session.currentPair[1];
 
   const snapshot: SessionSnapshot = {
     core: session.core,
@@ -274,18 +275,18 @@ export function deferTaskInSession(
   const nextHistory = [...session.history, snapshot];
   const nextDeferred = [...session.deferredIds, targetId];
 
-  if (session.core.kind === 'pick-first') {
+  if (session.core.kind === "pick-first") {
     const { kingId, challengers, beatenIds } = session.core;
     const nextCore: PickFirstCore =
-      side === 'left'
+      side === "left"
         ? {
-            kind: 'pick-first',
+            kind: "pick-first",
             kingId: challengers[0] ?? null,
             challengers: challengers.slice(1),
             beatenIds,
           }
         : {
-            kind: 'pick-first',
+            kind: "pick-first",
             kingId,
             challengers: challengers.slice(1),
             beatenIds,
@@ -301,11 +302,11 @@ export function deferTaskInSession(
   }
 
   const { sorted, queue, low, high } = session.core;
-  if (side === 'left') {
+  if (side === "left") {
     // Drop the active queue item and move to the next item in queue.
     const nextQueue = queue.slice(1);
     const nextCore = advanceInsertionIfConverged({
-      kind: 'insertion',
+      kind: "insertion",
       sorted,
       queue: nextQueue,
       low: 0,
@@ -325,7 +326,7 @@ export function deferTaskInSession(
   const nextSorted = [...sorted.slice(0, mid), ...sorted.slice(mid + 1)];
   const nextHigh = Math.max(low, Math.min(high - 1, nextSorted.length));
   const nextCore = advanceInsertionIfConverged({
-    kind: 'insertion',
+    kind: "insertion",
     sorted: nextSorted,
     queue,
     low,

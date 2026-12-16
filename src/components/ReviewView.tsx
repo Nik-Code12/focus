@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CalendarDays,
@@ -12,12 +12,12 @@ import {
   Star,
   Unlock,
   X,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { useQuest } from '@/components/quest-state';
-import { QuestBadge } from '@/components/quest-workspace';
-import { OverviewView } from '@/components/OverviewView';
-import { WeeklyReviewView } from '@/components/WeeklyReviewView';
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useQuest } from "@/components/quest-state";
+import { QuestBadge } from "@/components/quest-workspace";
+import { OverviewView } from "@/components/OverviewView";
+import { WeeklyReviewView } from "@/components/WeeklyReviewView";
 import {
   addDaysISO,
   formatLongDate,
@@ -29,14 +29,14 @@ import {
   scoreLabel,
   type DailyReviewEntry,
   type Quest,
-} from '@/lib/quest-model';
-import { formatHoursMinutes, safePercent } from '@/lib/analytics';
-import { buildHistoryTrend, type HistoryTrend, type TrendPoint } from '@/lib/history-trend';
+} from "@/lib/quest-model";
+import { formatHoursMinutes, safePercent } from "@/lib/analytics";
+import { buildHistoryTrend, type HistoryTrend, type TrendPoint } from "@/lib/history-trend";
 
-export type ReviewTab = 'today' | 'history' | 'weekly';
+export type ReviewTab = "today" | "history" | "weekly";
 
 /** How each Review tab is named in the address, e.g. `/review?tab=week`. */
-export const REVIEW_TAB_PARAMS = { today: 'closeout', weekly: 'week', history: 'history' } as const;
+export const REVIEW_TAB_PARAMS = { today: "closeout", weekly: "week", history: "history" } as const;
 export type ReviewTabParam = (typeof REVIEW_TAB_PARAMS)[ReviewTab];
 
 export function reviewTabFromParam(param: unknown): ReviewTab | undefined {
@@ -45,16 +45,16 @@ export function reviewTabFromParam(param: unknown): ReviewTab | undefined {
 }
 
 const RATINGS_10 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
-const MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
-const MONTH_DAY_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
-const SHORT_DAY_FMT = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
+const MONTH_FMT = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" });
+const MONTH_DAY_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const SHORT_DAY_FMT = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
 });
 
 const qColor = (q?: Quest) =>
-  ({ '--quest-color': `var(--${q?.color ?? 'glacier'})` }) as React.CSSProperties;
+  ({ "--quest-color": `var(--${q?.color ?? "glacier"})` }) as React.CSSProperties;
 
 function ScoreRing({ score, size = 76 }: { score: number; size?: number }) {
   const clamped = Math.min(100, Math.max(0, Math.round(score)));
@@ -63,7 +63,7 @@ function ScoreRing({ score, size = 76 }: { score: number; size?: number }) {
   const c = 2 * Math.PI * r;
   return (
     <div
-      className={`score-ring ${clamped >= 80 ? 'is-strong' : ''}`}
+      className={`score-ring ${clamped >= 80 ? "is-strong" : ""}`}
       style={{ width: size, height: size }}
       aria-label={`Objective score ${clamped} out of 100`}
     >
@@ -111,20 +111,20 @@ function DailyCloseoutTab() {
   const saved = dailyReviews[todayISO];
   const isLocked = Boolean(saved?.lockedAt);
 
-  const [plusDraft, setPlusDraft] = useState('');
-  const [minusDraft, setMinusDraft] = useState('');
-  const [noteDraft, setNoteDraft] = useState(saved?.note ?? '');
+  const [plusDraft, setPlusDraft] = useState("");
+  const [minusDraft, setMinusDraft] = useState("");
+  const [noteDraft, setNoteDraft] = useState(saved?.note ?? "");
   const [savedFlash, setSavedFlash] = useState(false);
   const [editingFloor, setEditingFloor] = useState(false);
   const [floorDraft, setFloorDraft] = useState(String(dailyFloorGoal));
 
-  const [tomorrowDraft, setTomorrowDraft] = useState('');
+  const [tomorrowDraft, setTomorrowDraft] = useState("");
   const [showBacklogPicker, setShowBacklogPicker] = useState(false);
 
   const savedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setNoteDraft(saved?.note ?? '');
+    setNoteDraft(saved?.note ?? "");
   }, [todayISO, saved?.note]);
 
   useEffect(() => {
@@ -147,15 +147,15 @@ function DailyCloseoutTab() {
   };
 
   const unfinishedToday = useMemo(
-    () => tasks.filter(t => !t.done && t.scheduledDate === todayISO),
+    () => tasks.filter((t) => !t.done && t.scheduledDate === todayISO),
     [tasks, todayISO],
   );
   const tomorrowTasks = useMemo(
-    () => tasks.filter(t => !t.done && t.scheduledDate === tomorrowISO),
+    () => tasks.filter((t) => !t.done && t.scheduledDate === tomorrowISO),
     [tasks, tomorrowISO],
   );
   const backlogPending = useMemo(
-    () => tasks.filter(t => !t.done && t.scheduledDate === null),
+    () => tasks.filter((t) => !t.done && t.scheduledDate === null),
     [tasks],
   );
 
@@ -171,7 +171,7 @@ function DailyCloseoutTab() {
 
   // Keep the pick pointing at a task that is still on tomorrow's list.
   useEffect(() => {
-    if (!firstMoveId || !tomorrowTasks.some(t => t.id === firstMoveId)) {
+    if (!firstMoveId || !tomorrowTasks.some((t) => t.id === firstMoveId)) {
       setFirstMoveId(tomorrowTasks[0]?.id ?? null);
     }
   }, [tomorrowTasks, firstMoveId]);
@@ -180,29 +180,29 @@ function DailyCloseoutTab() {
     () => parseInlineQuestTag(tomorrowDraft, activeQuests),
     [tomorrowDraft, activeQuests],
   );
-  const defaultQuestId = activeQuests.some(q => q.id === lastSelectedQuestId)
+  const defaultQuestId = activeQuests.some((q) => q.id === lastSelectedQuestId)
     ? lastSelectedQuestId
-    : (activeQuests[0]?.id ?? '');
+    : (activeQuests[0]?.id ?? "");
   const selectedQuestId = inlineTag.quest?.id ?? defaultQuestId;
 
   const plusList = saved?.plus ?? [];
   const minusList = saved?.minus ?? [];
 
-  const addChip = (kind: 'plus' | 'minus') => {
-    const raw = (kind === 'plus' ? plusDraft : minusDraft).trim();
+  const addChip = (kind: "plus" | "minus") => {
+    const raw = (kind === "plus" ? plusDraft : minusDraft).trim();
     if (!raw) return;
-    if (kind === 'plus') {
+    if (kind === "plus") {
       saveDailyReview(todayISO, { plus: [...plusList, raw] });
-      setPlusDraft('');
+      setPlusDraft("");
     } else {
       saveDailyReview(todayISO, { minus: [...minusList, raw] });
-      setMinusDraft('');
+      setMinusDraft("");
     }
     flashSaved();
   };
 
-  const removeChip = (kind: 'plus' | 'minus', index: number) => {
-    if (kind === 'plus') {
+  const removeChip = (kind: "plus" | "minus", index: number) => {
+    if (kind === "plus") {
       saveDailyReview(todayISO, { plus: plusList.filter((_, i) => i !== index) });
     } else {
       saveDailyReview(todayISO, { minus: minusList.filter((_, i) => i !== index) });
@@ -213,15 +213,15 @@ function DailyCloseoutTab() {
   const addTomorrowTask = () => {
     const clean = inlineTag.cleanTitle;
     if (!clean || !canScheduleOnDate(tomorrowISO)) return;
-    addTask(clean, tomorrowISO, 'bottom', selectedQuestId);
-    setTomorrowDraft('');
+    addTask(clean, tomorrowISO, "bottom", selectedQuestId);
+    setTomorrowDraft("");
   };
 
   const splitTotal = Object.values(todayScorecard.byNorthStar).reduce((a, b) => a + b, 0);
   const splitSegments = quests
-    .map(q => ({ q, secs: todayScorecard.byNorthStar[q.id] ?? 0 }))
-    .filter(x => x.secs > 0);
-  const splitOther = todayScorecard.byNorthStar['__none__'] ?? 0;
+    .map((q) => ({ q, secs: todayScorecard.byNorthStar[q.id] ?? 0 }))
+    .filter((x) => x.secs > 0);
+  const splitOther = todayScorecard.byNorthStar["__none__"] ?? 0;
 
   const tomorrowFull = !canScheduleOnDate(tomorrowISO);
   const tomorrowOpenCount = openCountForDate(tomorrowISO);
@@ -267,7 +267,7 @@ function DailyCloseoutTab() {
             </div>
             <span className="scorecard-caption tabular-nums">
               {todayScorecard.executionPercent === null
-                ? 'Nothing planned yet'
+                ? "Nothing planned yet"
                 : `${todayScorecard.executionPercent}% completed`}
             </span>
           </div>
@@ -286,7 +286,7 @@ function DailyCloseoutTab() {
               ) : (
                 <form
                   className="scorecard-floor-form"
-                  onSubmit={e => {
+                  onSubmit={(e) => {
                     e.preventDefault();
                     const parsed = Number(floorDraft);
                     if (Number.isFinite(parsed) && parsed > 0 && parsed <= 24) {
@@ -302,7 +302,7 @@ function DailyCloseoutTab() {
                     step={0.5}
                     aria-label="Daily floor hours"
                     value={floorDraft}
-                    onChange={e => setFloorDraft(e.target.value)}
+                    onChange={(e) => setFloorDraft(e.target.value)}
                     autoFocus
                   />
                   <Button type="submit" size="sm">
@@ -312,7 +312,7 @@ function DailyCloseoutTab() {
               )}
             </div>
             <p className="scorecard-metric-val tabular-nums">
-              {formatHoursMinutes(todayScorecard.focusSeconds)}{' '}
+              {formatHoursMinutes(todayScorecard.focusSeconds)}{" "}
               <span>/ {dailyFloorGoal}h floor</span>
             </p>
             <div className="review-floor-track">
@@ -375,11 +375,11 @@ function DailyCloseoutTab() {
             <h2>How did the day actually feel?</h2>
           </div>
           <span
-            className={`review-saved-badge ${savedFlash ? 'visible' : ''}`}
+            className={`review-saved-badge ${savedFlash ? "visible" : ""}`}
             role="status"
             aria-live="polite"
           >
-            {savedFlash ? 'Saved' : ''}
+            {savedFlash ? "Saved" : ""}
           </span>
         </div>
 
@@ -393,14 +393,14 @@ function DailyCloseoutTab() {
             )}
           </div>
           <div className="daily-rating-row" role="group" aria-label="Rate today from 1 to 10">
-            {RATINGS_10.map(val => {
+            {RATINGS_10.map((val) => {
               const active = saved?.rating === val;
               return (
                 <button
                   key={val}
                   type="button"
                   aria-pressed={active}
-                  className={`review-rating-pill daily-rating-pill ${active ? 'selected' : ''}`}
+                  className={`review-rating-pill daily-rating-pill ${active ? "selected" : ""}`}
                   onClick={() => {
                     saveDailyReview(todayISO, { rating: active ? null : val });
                     flashSaved();
@@ -425,7 +425,7 @@ function DailyCloseoutTab() {
                   <button
                     type="button"
                     aria-label={`Remove positive point: ${text}`}
-                    onClick={() => removeChip('plus', idx)}
+                    onClick={() => removeChip("plus", idx)}
                   >
                     <X />
                   </button>
@@ -438,16 +438,16 @@ function DailyCloseoutTab() {
                 type="text"
                 value={plusDraft}
                 placeholder="e.g. finished lab early (Enter)"
-                onChange={e => setPlusDraft(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') {
+                onChange={(e) => setPlusDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
                     e.preventDefault();
-                    addChip('plus');
+                    addChip("plus");
                   }
                 }}
               />
               {plusDraft.trim() && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => addChip('plus')}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => addChip("plus")}>
                   Add
                 </Button>
               )}
@@ -465,7 +465,7 @@ function DailyCloseoutTab() {
                   <button
                     type="button"
                     aria-label={`Remove friction point: ${text}`}
-                    onClick={() => removeChip('minus', idx)}
+                    onClick={() => removeChip("minus", idx)}
                   >
                     <X />
                   </button>
@@ -478,16 +478,16 @@ function DailyCloseoutTab() {
                 type="text"
                 value={minusDraft}
                 placeholder="e.g. scrolled phone after lunch (Enter)"
-                onChange={e => setMinusDraft(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') {
+                onChange={(e) => setMinusDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
                     e.preventDefault();
-                    addChip('minus');
+                    addChip("minus");
                   }
                 }}
               />
               {minusDraft.trim() && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => addChip('minus')}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => addChip("minus")}>
                   Add
                 </Button>
               )}
@@ -505,15 +505,15 @@ function DailyCloseoutTab() {
             className="review-note-input"
             placeholder="Anything worth remembering about today..."
             value={noteDraft}
-            onChange={e => setNoteDraft(e.target.value)}
+            onChange={(e) => setNoteDraft(e.target.value)}
             onBlur={() => {
-              if (noteDraft !== (saved?.note ?? '')) {
+              if (noteDraft !== (saved?.note ?? "")) {
                 saveDailyReview(todayISO, { note: noteDraft });
                 flashSaved();
               }
             }}
-            onKeyDown={e => {
-              if (e.key === 'Enter') e.currentTarget.blur();
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
             }}
           />
         </div>
@@ -525,7 +525,7 @@ function DailyCloseoutTab() {
           <div>
             <span className="closeout-step-tag">Step 3 · Prime tomorrow</span>
             <h2>
-              Set up {formatShortDateLabel(tomorrowISO)}{' '}
+              Set up {formatShortDateLabel(tomorrowISO)}{" "}
               <span className="cap-pill tabular-nums">
                 {tomorrowOpenCount}/{MAX_OPEN_TASKS_PER_DAY}
               </span>
@@ -537,7 +537,7 @@ function DailyCloseoutTab() {
           <div className="triage-block">
             <span className="panel-label">Unfinished from today ({unfinishedToday.length})</span>
             <ul className="triage-list">
-              {unfinishedToday.map(task => (
+              {unfinishedToday.map((task) => (
                 <li key={task.id} className="triage-row">
                   <div className="triage-task-info">
                     <span className="triage-task-title">{task.title}</span>
@@ -580,7 +580,7 @@ function DailyCloseoutTab() {
           {!tomorrowFull ? (
             <form
               className="task-input closeout-tomorrow-input"
-              onSubmit={e => {
+              onSubmit={(e) => {
                 e.preventDefault();
                 addTomorrowTask();
               }}
@@ -590,9 +590,9 @@ function DailyCloseoutTab() {
                 aria-label="Add task for tomorrow"
                 placeholder="Add a task for tomorrow... (or #1 #2 #3)"
                 value={tomorrowDraft}
-                onChange={e => setTomorrowDraft(e.target.value)}
-                onKeyDown={e => {
-                  if (e.altKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
+                onChange={(e) => setTomorrowDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.altKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
                     const picked = activeQuests[Number(e.key) - 1];
                     if (picked) {
                       e.preventDefault();
@@ -601,7 +601,11 @@ function DailyCloseoutTab() {
                   }
                 }}
               />
-              <div className="north-star-dots" role="radiogroup" aria-label="North Star for tomorrow task">
+              <div
+                className="north-star-dots"
+                role="radiogroup"
+                aria-label="North Star for tomorrow task"
+              >
                 {activeQuests.slice(0, MAX_NORTH_STARS).map((q, idx) => {
                   const selected = q.id === selectedQuestId;
                   return (
@@ -611,7 +615,7 @@ function DailyCloseoutTab() {
                       role="radio"
                       aria-checked={selected}
                       aria-label={`${q.name} (#${idx + 1})`}
-                      className={`north-star-dot-pill ${selected ? 'selected' : ''}`}
+                      className={`north-star-dot-pill ${selected ? "selected" : ""}`}
                       style={qColor(q)}
                       onClick={() => setLastSelectedQuestId(q.id)}
                     >
@@ -635,13 +639,13 @@ function DailyCloseoutTab() {
             <div className="first-move-list">
               <span className="panel-label">Star your #1 First Move for tomorrow morning</span>
               <ul>
-                {tomorrowTasks.map(task => {
+                {tomorrowTasks.map((task) => {
                   const isFirst = firstMoveId === task.id;
                   return (
-                    <li key={task.id} className={`first-move-item ${isFirst ? 'is-first' : ''}`}>
+                    <li key={task.id} className={`first-move-item ${isFirst ? "is-first" : ""}`}>
                       <button
                         type="button"
-                        className={`first-move-star ${isFirst ? 'selected' : ''}`}
+                        className={`first-move-star ${isFirst ? "selected" : ""}`}
                         aria-pressed={isFirst}
                         aria-label={`Set ${task.title} as #1 First Move`}
                         onClick={() => setFirstMoveId(task.id)}
@@ -668,14 +672,16 @@ function DailyCloseoutTab() {
                 type="button"
                 className="plan-done-toggle"
                 aria-expanded={showBacklogPicker}
-                onClick={() => setShowBacklogPicker(v => !v)}
+                onClick={() => setShowBacklogPicker((v) => !v)}
               >
                 <span>Pull from Backlog ({backlogPending.length})</span>
-                <ChevronDown className={`plan-done-chevron ${showBacklogPicker ? 'expanded' : ''}`} />
+                <ChevronDown
+                  className={`plan-done-chevron ${showBacklogPicker ? "expanded" : ""}`}
+                />
               </button>
               {showBacklogPicker && (
                 <ul className="closeout-backlog-list">
-                  {backlogPending.slice(0, 10).map(task => (
+                  {backlogPending.slice(0, 10).map((task) => (
                     <li key={task.id}>
                       <span>{task.title}</span>
                       <QuestBadge questId={task.questId} />
@@ -706,7 +712,7 @@ function DailyCloseoutTab() {
                   <span>
                     {saved?.firstMoveTitle
                       ? `First move queued: “${saved.firstMoveTitle}”`
-                      : 'Open Focus tomorrow and press Start.'}
+                      : "Open Focus tomorrow and press Start."}
                   </span>
                 </div>
               </div>
@@ -750,9 +756,9 @@ function HistoryTrendChart({ trend }: { trend: HistoryTrend }) {
   const { days, points, scoreRuns, ratingRuns, ticks, endISO } = trend;
   const x = (day: number) => trendX(day, days);
   const line = (run: TrendPoint[], value: (p: TrendPoint) => number) =>
-    run.map(p => `${x(p.day)},${trendY(value(p))}`).join(' ');
+    run.map((p) => `${x(p.day)},${trendY(value(p))}`).join(" ");
   const dayLabel = (dateISO: string) => MONTH_DAY_FMT.format(parseLocalDateISO(dateISO));
-  const scored = points.filter(p => p.score !== null).length;
+  const scored = points.filter((p) => p.score !== null).length;
 
   return (
     <div className="history-chart">
@@ -761,56 +767,73 @@ function HistoryTrendChart({ trend }: { trend: HistoryTrend }) {
         role="img"
         aria-label={`Score and day rating for the last ${days} days: ${scored} scored closeouts`}
       >
-        <svg className="history-chart-svg" viewBox={`0 0 100 ${CHART_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
-          {[115, 65, 15].map(y => (
+        <svg
+          className="history-chart-svg"
+          viewBox={`0 0 100 ${CHART_HEIGHT}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {[115, 65, 15].map((y) => (
             <line key={y} x1="0" x2="100" y1={y} y2={y} className="history-grid-line" />
           ))}
           {scoreRuns
-            .filter(run => run.length > 1)
-            .map(run => (
-              <polyline key={`s-${run[0]?.dateISO}`} className="history-line-score" points={line(run, p => p.score ?? 0)} />
+            .filter((run) => run.length > 1)
+            .map((run) => (
+              <polyline
+                key={`s-${run[0]?.dateISO}`}
+                className="history-line-score"
+                points={line(run, (p) => p.score ?? 0)}
+              />
             ))}
           {ratingRuns
-            .filter(run => run.length > 1)
-            .map(run => (
+            .filter((run) => run.length > 1)
+            .map((run) => (
               <polyline
                 key={`r-${run[0]?.dateISO}`}
                 className="history-line-rating"
-                points={line(run, p => (p.rating ?? 0) * 10)}
+                points={line(run, (p) => (p.rating ?? 0) * 10)}
               />
             ))}
         </svg>
-        {points.map(p => {
+        {points.map((p) => {
           const label = dayLabel(p.dateISO);
           return (
             <span key={p.dateISO} aria-hidden="true">
               {p.score !== null && (
                 <span
                   className="history-dot is-score"
-                  style={{ left: `${x(p.day)}%`, top: `${(trendY(p.score) / CHART_HEIGHT) * 100}%` }}
+                  style={{
+                    left: `${x(p.day)}%`,
+                    top: `${(trendY(p.score) / CHART_HEIGHT) * 100}%`,
+                  }}
                   title={`${label} · score ${p.score}/100`}
                 />
               )}
               {p.rating !== null && (
                 <span
                   className="history-dot is-rating"
-                  style={{ left: `${x(p.day)}%`, top: `${(trendY(p.rating * 10) / CHART_HEIGHT) * 100}%` }}
+                  style={{
+                    left: `${x(p.day)}%`,
+                    top: `${(trendY(p.rating * 10) / CHART_HEIGHT) * 100}%`,
+                  }}
                   title={`${label} · rated ${p.rating}/10`}
                 />
               )}
             </span>
           );
         })}
-        {points.length === 0 && <p className="history-chart-empty">No closeouts in the last {days} days</p>}
+        {points.length === 0 && (
+          <p className="history-chart-empty">No closeouts in the last {days} days</p>
+        )}
       </div>
       <div className="history-chart-axis" aria-hidden="true">
-        {ticks.map(t => (
+        {ticks.map((t) => (
           <span
             key={t.dateISO}
-            className={t.dateISO === endISO ? 'is-last' : ''}
+            className={t.dateISO === endISO ? "is-last" : ""}
             style={{ left: `${x(t.day)}%` }}
           >
-            {t.dateISO === endISO ? 'Today' : dayLabel(t.dateISO)}
+            {t.dateISO === endISO ? "Today" : dayLabel(t.dateISO)}
           </span>
         ))}
       </div>
@@ -820,7 +843,7 @@ function HistoryTrendChart({ trend }: { trend: HistoryTrend }) {
 
 function ReviewHistoryTab() {
   const { dailyReviews, quests, todayISO } = useQuest();
-  const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [selectedMonth, setSelectedMonth] = useState<string>("all");
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
 
   const entries = useMemo(() => {
@@ -843,9 +866,9 @@ function ReviewHistoryTab() {
 
   const filtered = useMemo(
     () =>
-      selectedMonth === 'all'
+      selectedMonth === "all"
         ? entries
-        : entries.filter(e => e.dateISO.startsWith(selectedMonth)),
+        : entries.filter((e) => e.dateISO.startsWith(selectedMonth)),
     [entries, selectedMonth],
   );
 
@@ -853,7 +876,7 @@ function ReviewHistoryTab() {
   const trend = useMemo(() => buildHistoryTrend(dailyReviews, todayISO), [dailyReviews, todayISO]);
 
   const avgScore = useMemo(() => {
-    const scored = entries.filter(e => e.entry.snapshot);
+    const scored = entries.filter((e) => e.entry.snapshot);
     if (scored.length === 0) return null;
     return Math.round(
       scored.reduce((sum, e) => sum + (e.entry.snapshot?.score ?? 0), 0) / scored.length,
@@ -861,14 +884,12 @@ function ReviewHistoryTab() {
   }, [entries]);
 
   const avgRating = useMemo(() => {
-    const rated = entries.filter(e => typeof e.entry.rating === 'number');
+    const rated = entries.filter((e) => typeof e.entry.rating === "number");
     if (rated.length === 0) return null;
-    return (
-      rated.reduce((sum, e) => sum + (e.entry.rating ?? 0), 0) / rated.length
-    ).toFixed(1);
+    return (rated.reduce((sum, e) => sum + (e.entry.rating ?? 0), 0) / rated.length).toFixed(1);
   }, [entries]);
 
-  const questMap = useMemo(() => new Map(quests.map(q => [q.id, q])), [quests]);
+  const questMap = useMemo(() => new Map(quests.map((q) => [q.id, q])), [quests]);
 
   if (entries.length === 0) {
     return (
@@ -896,11 +917,11 @@ function ReviewHistoryTab() {
           <div className="history-summary-stats tabular-nums">
             <div>
               <span>Avg score</span>
-              <strong>{avgScore !== null ? `${avgScore}/100` : '—'}</strong>
+              <strong>{avgScore !== null ? `${avgScore}/100` : "—"}</strong>
             </div>
             <div>
               <span>Avg rating</span>
-              <strong>{avgRating !== null ? `${avgRating}/10` : '—'}</strong>
+              <strong>{avgRating !== null ? `${avgRating}/10` : "—"}</strong>
             </div>
             <div>
               <span>Saved days</span>
@@ -926,18 +947,18 @@ function ReviewHistoryTab() {
         <div className="history-month-filter" role="group" aria-label="Filter history by month">
           <button
             type="button"
-            aria-pressed={selectedMonth === 'all'}
-            className={selectedMonth === 'all' ? 'active' : ''}
-            onClick={() => setSelectedMonth('all')}
+            aria-pressed={selectedMonth === "all"}
+            className={selectedMonth === "all" ? "active" : ""}
+            onClick={() => setSelectedMonth("all")}
           >
             All ({entries.length})
           </button>
-          {months.map(m => (
+          {months.map((m) => (
             <button
               key={m.key}
               type="button"
               aria-pressed={selectedMonth === m.key}
-              className={selectedMonth === m.key ? 'active' : ''}
+              className={selectedMonth === m.key ? "active" : ""}
               onClick={() => setSelectedMonth(m.key)}
             >
               {m.label}
@@ -950,9 +971,7 @@ function ReviewHistoryTab() {
         {filtered.map(({ dateISO, entry }: { dateISO: string; entry: DailyReviewEntry }) => {
           const isOpen = expandedDate === dateISO;
           const snap = entry.snapshot;
-          const splitTotal = snap
-            ? Object.values(snap.byNorthStar).reduce((a, b) => a + b, 0)
-            : 0;
+          const splitTotal = snap ? Object.values(snap.byNorthStar).reduce((a, b) => a + b, 0) : 0;
           const splitEntries = snap
             ? Object.entries(snap.byNorthStar).filter(([, secs]) => secs > 0)
             : [];
@@ -960,7 +979,7 @@ function ReviewHistoryTab() {
           return (
             <article
               key={dateISO}
-              className={`glass-panel history-entry ${isOpen ? 'is-open' : ''}`}
+              className={`glass-panel history-entry ${isOpen ? "is-open" : ""}`}
             >
               <button
                 type="button"
@@ -975,7 +994,7 @@ function ReviewHistoryTab() {
                     <span className="history-entry-sub tabular-nums">
                       {snap
                         ? `${snap.completedCount}/${snap.plannedCount} done · ${formatHoursMinutes(snap.focusSeconds)}`
-                        : 'Saved reflection'}
+                        : "Saved reflection"}
                     </span>
                   </div>
                 </div>
@@ -997,7 +1016,7 @@ function ReviewHistoryTab() {
                   {entry.rating !== undefined && (
                     <span className="history-rating-pill tabular-nums">{entry.rating}/10</span>
                   )}
-                  <ChevronDown className={`history-chevron ${isOpen ? 'expanded' : ''}`} />
+                  <ChevronDown className={`history-chevron ${isOpen ? "expanded" : ""}`} />
                 </div>
               </button>
 
@@ -1011,12 +1030,12 @@ function ReviewHistoryTab() {
                           return (
                             <span
                               key={qId}
-                              className={q ? '' : 'other'}
+                              className={q ? "" : "other"}
                               style={{
                                 ...(q ? qColor(q) : {}),
                                 width: `${(secs / splitTotal) * 100}%`,
                               }}
-                              title={`${q?.name ?? 'Uncategorized'} · ${formatHoursMinutes(secs)}`}
+                              title={`${q?.name ?? "Uncategorized"} · ${formatHoursMinutes(secs)}`}
                             />
                           );
                         })}
@@ -1026,8 +1045,8 @@ function ReviewHistoryTab() {
                           const q = questMap.get(qId);
                           return (
                             <span key={qId} style={q ? qColor(q) : undefined}>
-                              <i className={`quest-dot ${q ? '' : 'other'}`} />
-                              {q?.name ?? 'Uncategorized'} ·{' '}
+                              <i className={`quest-dot ${q ? "" : "other"}`} />
+                              {q?.name ?? "Uncategorized"} ·{" "}
                               <b className="tabular-nums">{formatHoursMinutes(secs)}</b>
                             </span>
                           );
@@ -1074,7 +1093,7 @@ function ReviewHistoryTab() {
  * controlled by the page address; otherwise it starts at `initialTab` and is kept locally.
  */
 export function ReviewView({
-  initialTab = 'today',
+  initialTab = "today",
   tab: controlledTab,
   onTabChange,
 }: {
@@ -1096,14 +1115,18 @@ export function ReviewView({
       <div className="page-heading review-hub-heading">
         <div>
           <h1>
-            {tab === 'today' ? 'Daily closeout' : tab === 'history' ? 'Review history' : 'Weekly review'}
+            {tab === "today"
+              ? "Daily closeout"
+              : tab === "history"
+                ? "Review history"
+                : "Weekly review"}
           </h1>
           <p className="analytics-sub">
-            {tab === 'today'
-              ? 'Judge today honestly and put tomorrow on rails in 90 seconds'
-              : tab === 'history'
-                ? 'Focus totals, every saved closeout, scorecard, and reflection'
-                : 'How much of the week moved your North Stars forward'}
+            {tab === "today"
+              ? "Judge today honestly and put tomorrow on rails in 90 seconds"
+              : tab === "history"
+                ? "Focus totals, every saved closeout, scorecard, and reflection"
+                : "How much of the week moved your North Stars forward"}
           </p>
         </div>
 
@@ -1111,27 +1134,27 @@ export function ReviewView({
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'today'}
-            className={tab === 'today' ? 'active' : ''}
-            onClick={() => setTab('today')}
+            aria-selected={tab === "today"}
+            className={tab === "today" ? "active" : ""}
+            onClick={() => setTab("today")}
           >
             Closeout
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'history'}
-            className={tab === 'history' ? 'active' : ''}
-            onClick={() => setTab('history')}
+            aria-selected={tab === "history"}
+            className={tab === "history" ? "active" : ""}
+            onClick={() => setTab("history")}
           >
-            History{savedCount > 0 ? ` (${savedCount})` : ''}
+            History{savedCount > 0 ? ` (${savedCount})` : ""}
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'weekly'}
-            className={tab === 'weekly' ? 'active' : ''}
-            onClick={() => setTab('weekly')}
+            aria-selected={tab === "weekly"}
+            className={tab === "weekly" ? "active" : ""}
+            onClick={() => setTab("weekly")}
           >
             <CalendarDays className="inline w-3.5 h-3.5 mr-1 align-[-2px]" aria-hidden="true" />
             Week
@@ -1139,14 +1162,14 @@ export function ReviewView({
         </div>
       </div>
 
-      {tab === 'today' && <DailyCloseoutTab />}
-      {tab === 'history' && (
+      {tab === "today" && <DailyCloseoutTab />}
+      {tab === "history" && (
         <>
           <OverviewView embedded />
           <ReviewHistoryTab />
         </>
       )}
-      {tab === 'weekly' && <WeeklyReviewView embedded />}
+      {tab === "weekly" && <WeeklyReviewView embedded />}
     </main>
   );
 }

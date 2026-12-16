@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   addDaysISO,
   canScheduleOpenTaskOnDate,
@@ -25,7 +34,7 @@ import {
   type RoutineSchedule,
   type Task,
   type WeeklyReviewRating,
-} from '@/lib/quest-model';
+} from "@/lib/quest-model";
 import {
   actions,
   canUndoTaskChange,
@@ -40,21 +49,31 @@ import {
   syncWithDiskOnStartup,
   type DiskSyncResult,
   type TaskUndo,
-} from '@/lib/store';
+} from "@/lib/store";
 
 /** Stable empty fallback so `useMemo` dependencies don't invalidate when no routines exist. */
 const EMPTY_ROUTINES: Routine[] = [];
 
 /** A button on the action toast. `undo` also answers Ctrl+Z while the toast is up. */
-export type ActionToastAction = { label: string; run: () => void; shortcut?: string; undo?: boolean };
+export type ActionToastAction = {
+  label: string;
+  run: () => void;
+  shortcut?: string;
+  undo?: boolean;
+};
 /** A short message at the bottom of the screen with up to two buttons (Next task, Undo...). */
-export type ActionToast = { id: number; message: string; detail?: string; actions: ActionToastAction[] };
+export type ActionToast = {
+  id: number;
+  message: string;
+  detail?: string;
+  actions: ActionToastAction[];
+};
 
 /** "Today", "Tomorrow", "Backlog" or a short date, for "Moved to ..." messages. */
 function dayLabel(dateISO: string | null, todayISO: string): string {
-  if (dateISO === null) return 'Backlog';
-  if (dateISO === todayISO) return 'Today';
-  if (dateISO === addDaysISO(todayISO, 1)) return 'Tomorrow';
+  if (dateISO === null) return "Backlog";
+  if (dateISO === todayISO) return "Today";
+  if (dateISO === addDaysISO(todayISO, 1)) return "Tomorrow";
   return formatShortDateLabel(dateISO);
 }
 
@@ -66,7 +85,7 @@ function nextTodayTask(data: QuestData, done: Task, todayISO: string): Task | un
   if (done.scheduledDate !== todayISO) return undefined;
   const open = (t: Task | undefined): t is Task =>
     !!t && !t.done && t.id !== done.id && t.scheduledDate === todayISO;
-  const inPod = data.tasks.find(t => t.id === data.activeTimer.taskId);
+  const inPod = data.tasks.find((t) => t.id === data.activeTimer.taskId);
   return open(inPod) ? inPod : data.tasks.find(open);
 }
 
@@ -77,7 +96,7 @@ function nextTodayTask(data: QuestData, done: Task, todayISO: string): Task | un
 /** A sprint target set in the Focus Pod: `minutes` measured from the task's elapsed `baseSeconds`. */
 export type SprintTarget = { taskId: string; minutes: number; baseSeconds: number };
 
-export type DiskStatus = 'pending' | 'ready' | 'unavailable' | 'error';
+export type DiskStatus = "pending" | "ready" | "unavailable" | "error";
 type DataOp = (d: QuestData) => QuestData;
 import {
   playDayWonChord,
@@ -86,8 +105,8 @@ import {
   playTaskCompleteChime,
   playTomorrowLockedChime,
   type RewardEvent,
-} from '@/lib/rewards';
-import { getFocusDesktop } from '@/lib/desktop-bridge';
+} from "@/lib/rewards";
+import { getFocusDesktop } from "@/lib/desktop-bridge";
 
 /** An in-app sprint alert that fires later than this (sleep, a hidden window) is skipped. */
 const SPRINT_ALERT_GRACE_MS = 60_000;
@@ -100,14 +119,14 @@ const SPRINT_ALERT_GRACE_MS = 60_000;
 function useSprintAlert(
   data: QuestData,
   sprint: SprintTarget | null,
-  emitReward: (event: Omit<RewardEvent, 'id'>, durationMs?: number) => void,
+  emitReward: (event: Omit<RewardEvent, "id">, durationMs?: number) => void,
 ) {
-  const task = sprint ? data.tasks.find(t => t.id === sprint.taskId) : undefined;
+  const task = sprint ? data.tasks.find((t) => t.id === sprint.taskId) : undefined;
   const endsAt = sprint && task ? sprintEndsAt(task, data.activeTimer, sprint) : null;
-  const key = sprint ? `${sprint.taskId}:${sprint.minutes}:${sprint.baseSeconds}` : '';
+  const key = sprint ? `${sprint.taskId}:${sprint.minutes}:${sprint.baseSeconds}` : "";
   const minutes = sprint?.minutes ?? 0;
-  const taskTitle = task?.title ?? '';
-  const color: QuestColor = data.quests.find(q => q.id === task?.questId)?.color ?? 'glacier';
+  const taskTitle = task?.title ?? "";
+  const color: QuestColor = data.quests.find((q) => q.id === task?.questId)?.color ?? "glacier";
   const soundOn = (data.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
   const firedRef = useRef(new Set<string>());
 
@@ -125,9 +144,9 @@ function useSprintAlert(
       // focus: unfocused, the Windows notification makes the sound instead.
       const hearsChime = desktop?.scheduleSprintAlert
         ? document.hasFocus()
-        : document.visibilityState === 'visible';
+        : document.visibilityState === "visible";
       if (hearsChime) playSprintDoneChime(soundOn);
-      emitReward({ kind: 'sprint', color, title, subtitle: taskTitle }, 4000);
+      emitReward({ kind: "sprint", color, title, subtitle: taskTitle }, 4000);
     }, delay);
     return () => {
       window.clearTimeout(handle);
@@ -145,14 +164,14 @@ function useQuestState() {
   // for stopwatches lives in <LiveClock>, so its ticks don't redraw the whole app.
   const [now, setNow] = useState(() => coarseClock(Date.now()));
   const [rankDialogOpen, setRankDialogOpen] = useState(false);
-  const [lastSelectedQuestId, setLastSelectedQuestId] = useState('');
+  const [lastSelectedQuestId, setLastSelectedQuestId] = useState("");
   const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
   const [actionToast, setActionToast] = useState<ActionToast | null>(null);
   const actionToastSeqRef = useRef(0);
   const [dayWonBannerDismissedFor, setDayWonBannerDismissedFor] = useState<string | null>(null);
   // Kept here rather than in the Focus Pod so it survives switching pages.
   const [sprintTarget, setSprintTarget] = useState<SprintTarget | null>(null);
-  const [diskStatus, setDiskStatus] = useState<DiskStatus>('pending');
+  const [diskStatus, setDiskStatus] = useState<DiskStatus>("pending");
   const [diskError, setDiskError] = useState<string | null>(null);
   const [diskWriteFailed, setDiskWriteFailed] = useState(false);
   const todayRef = useRef(todayISO);
@@ -178,25 +197,25 @@ function useQuestState() {
   }, []);
   const hasFocusPod = useCallback(() => focusPodCountRef.current > 0, []);
 
-  const emitReward = useCallback((event: Omit<RewardEvent, 'id'>, durationMs = 2400) => {
+  const emitReward = useCallback((event: Omit<RewardEvent, "id">, durationMs = 2400) => {
     rewardSeqRef.current += 1;
     const id = rewardSeqRef.current;
     setRewardEvent({ ...event, id });
-    if (typeof window !== 'undefined') {
+    if (typeof window !== "undefined") {
       if (rewardTimerRef.current !== null) window.clearTimeout(rewardTimerRef.current);
       rewardTimerRef.current = window.setTimeout(() => {
-        setRewardEvent(curr => (curr?.id === id ? null : curr));
+        setRewardEvent((curr) => (curr?.id === id ? null : curr));
         rewardTimerRef.current = null;
       }, durationMs);
     }
   }, []);
 
-  const showActionToast = useCallback((toast: Omit<ActionToast, 'id'>) => {
+  const showActionToast = useCallback((toast: Omit<ActionToast, "id">) => {
     actionToastSeqRef.current += 1;
     setActionToast({ ...toast, id: actionToastSeqRef.current });
   }, []);
   const dismissActionToast = useCallback((id: number) => {
-    setActionToast(curr => (curr?.id === id ? null : curr));
+    setActionToast((curr) => (curr?.id === id ? null : curr));
   }, []);
 
   useSprintAlert(
@@ -212,24 +231,24 @@ function useQuestState() {
   }, []);
 
   const applyDiskResult = useCallback((result: DiskSyncResult) => {
-    if (result.status === 'unavailable') {
+    if (result.status === "unavailable") {
       pendingOpsRef.current = null;
       setDiskWritesEnabled(false);
-      setDiskStatus('unavailable');
+      setDiskStatus("unavailable");
       setDiskError(null);
       return;
     }
-    if (result.status === 'error') {
+    if (result.status === "error") {
       // Keep recording changes so a successful retry can replay them onto the disk copy.
       setDiskWritesEnabled(false);
-      setDiskStatus('error');
+      setDiskStatus("error");
       setDiskError(result.message);
       return;
     }
     const ops = pendingOpsRef.current ?? [];
     pendingOpsRef.current = null;
     setDiskWritesEnabled(true);
-    setDiskStatus('ready');
+    setDiskStatus("ready");
     setDiskError(null);
     if (result.data === null) {
       // Fresh install: no data file yet, so the current state becomes the disk copy.
@@ -254,10 +273,10 @@ function useQuestState() {
     saveLocalData(localLoaded);
     setNow(coarseClock(Date.now()));
 
-    setDiskWriteListener(ok => setDiskWriteFailed(!ok));
+    setDiskWriteListener((ok) => setDiskWriteFailed(!ok));
     let cancelled = false;
     // No date passed: the disk data's own day-start setting decides what "today" is.
-    void syncWithDiskOnStartup().then(result => {
+    void syncWithDiskOnStartup().then((result) => {
       if (!cancelled) applyDiskResult(result);
     });
     return () => {
@@ -273,7 +292,7 @@ function useQuestState() {
       saveDiskData(dataRef.current);
       return;
     }
-    setDiskStatus('pending');
+    setDiskStatus("pending");
     void syncWithDiskOnStartup().then(applyDiskResult);
   }, [applyDiskResult]);
 
@@ -319,7 +338,7 @@ function useQuestState() {
    */
   const commitOp = useCallback((fn: (d: QuestData, at: number) => QuestData) => {
     const at = Date.now();
-    const op: DataOp = d => fn(d, at);
+    const op: DataOp = (d) => fn(d, at);
     pendingOpsRef.current?.push(op);
     setNow(coarseClock(at));
     const before = dataRef.current;
@@ -349,10 +368,10 @@ function useQuestState() {
       });
       return;
     }
-    apply(d => actions.undoTaskChange(d, undo));
+    apply((d) => actions.undoTaskChange(d, undo));
   };
   const undoButton = (undo: TaskUndo): ActionToastAction => ({
-    label: 'Undo',
+    label: "Undo",
     run: () => undoTaskChange(undo),
     undo: true,
   });
@@ -360,8 +379,8 @@ function useQuestState() {
   /** Apply a move and, when it changed the task's day, offer to undo it. */
   const moveWithUndo = (id: string, fn: (d: QuestData, at: number) => QuestData) => {
     const { before, after } = commitOp(fn);
-    const was = before.tasks.find(t => t.id === id);
-    const now = after.tasks.find(t => t.id === id);
+    const was = before.tasks.find((t) => t.id === id);
+    const now = after.tasks.find((t) => t.id === id);
     if (!was || !now || was.scheduledDate === now.scheduledDate) return;
     const undo = captureTaskUndo(before, after, id);
     if (!undo) return;
@@ -373,16 +392,20 @@ function useQuestState() {
   };
 
   const deleteTask = (id: string) => {
-    const { before, after } = commitOp(d => actions.deleteTask(d, id));
+    const { before, after } = commitOp((d) => actions.deleteTask(d, id));
     const undo = captureTaskUndo(before, after, id);
     if (!undo || after === before) return;
-    showActionToast({ message: 'Task deleted', detail: undo.before.title, actions: [undoButton(undo)] });
+    showActionToast({
+      message: "Task deleted",
+      detail: undo.before.title,
+      actions: [undoButton(undo)],
+    });
   };
 
   const weekDays = useMemo(() => getWeekDaysISO(todayISO, 0), [todayISO]);
-  const questOf = (id: string) => data.quests.find(q => q.id === id);
+  const questOf = (id: string) => data.quests.find((q) => q.id === id);
   const routines = data.routines ?? EMPTY_ROUTINES;
-  const activeQuests = useMemo(() => data.quests.filter(q => !q.archived), [data.quests]);
+  const activeQuests = useMemo(() => data.quests.filter((q) => !q.archived), [data.quests]);
   const settings: FocusSettings = useMemo(
     () => ({ ...DEFAULT_SETTINGS, ...(data.settings ?? {}) }),
     [data.settings],
@@ -412,7 +435,7 @@ function useQuestState() {
     const desktop = getFocusDesktop();
     if (!desktop?.syncQuickCaptureMeta) return;
     desktop.syncQuickCaptureMeta({
-      northStars: activeQuests.slice(0, MAX_NORTH_STARS).map(q => ({
+      northStars: activeQuests.slice(0, MAX_NORTH_STARS).map((q) => ({
         id: q.id,
         name: q.name,
         color: q.color,
@@ -425,7 +448,7 @@ function useQuestState() {
   useEffect(() => {
     const desktop = getFocusDesktop();
     if (!desktop?.onQuickCapture) return;
-    return desktop.onQuickCapture(payload => {
+    return desktop.onQuickCapture((payload) => {
       const title = payload?.title?.trim();
       if (!title) return undefined;
       // The capture id becomes the task id, so a capture delivered twice is added once.
@@ -433,24 +456,24 @@ function useQuestState() {
       const placeFor = (d: QuestData) => {
         const currentToday = todayRef.current;
         const scheduledDate =
-          payload.target === 'today' && canScheduleOpenTaskOnDate(d.tasks, currentToday)
+          payload.target === "today" && canScheduleOpenTaskOnDate(d.tasks, currentToday)
             ? currentToday
             : null;
         const quest =
-          d.quests.find(q => q.id === payload.questId && !q.archived) ??
-          d.quests.find(q => !q.archived);
+          d.quests.find((q) => q.id === payload.questId && !q.archived) ??
+          d.quests.find((q) => !q.archived);
         return { scheduledDate, quest };
       };
 
-      const existing = dataRef.current.tasks.find(t => t.id === id);
+      const existing = dataRef.current.tasks.find((t) => t.id === id);
       if (!existing) {
-        apply(d => {
-          if (d.tasks.some(t => t.id === id)) return d;
+        apply((d) => {
+          if (d.tasks.some((t) => t.id === id)) return d;
           const { scheduledDate, quest } = placeFor(d);
           return actions.addTask(
             d,
-            { id, title, scheduledDate, questId: quest?.id ?? '' },
-            'bottom',
+            { id, title, scheduledDate, questId: quest?.id ?? "" },
+            "bottom",
             todayRef.current,
           );
         });
@@ -458,13 +481,13 @@ function useQuestState() {
       const placed = existing
         ? {
             scheduledDate: existing.scheduledDate,
-            quest: dataRef.current.quests.find(q => q.id === existing.questId),
+            quest: dataRef.current.quests.find((q) => q.id === existing.questId),
           }
         : placeFor(dataRef.current);
       return {
         id,
-        target: placed.scheduledDate === todayRef.current ? 'today' : 'backlog',
-        questName: placed.quest?.name ?? '',
+        target: placed.scheduledDate === todayRef.current ? "today" : "backlog",
+        questName: placed.quest?.name ?? "",
       };
     });
   }, [apply]);
@@ -472,7 +495,7 @@ function useQuestState() {
   const complete = (id: string, origin?: { x?: number; y?: number }) => {
     const { before, after } = commitOp((d, at) => actions.complete(d, id, at));
     if (after === before) return;
-    const target = before.tasks.find(t => t.id === id);
+    const target = before.tasks.find((t) => t.id === id);
     if (!target || target.done) return;
 
     const undo = captureTaskUndo(before, after, id);
@@ -485,34 +508,34 @@ function useQuestState() {
               detail: `Done: ${target.title}`,
               actions: [
                 {
-                  label: 'Start',
+                  label: "Start",
                   run: () => apply((d, t) => actions.startTimer(d, upNext.id, t)),
-                  ...(after.activeTimer.taskId === upNext.id ? { shortcut: 'Space' } : {}),
+                  ...(after.activeTimer.taskId === upNext.id ? { shortcut: "Space" } : {}),
                 },
                 undoButton(undo),
               ],
             }
-          : { message: 'Task completed', detail: target.title, actions: [undoButton(undo)] },
+          : { message: "Task completed", detail: target.title, actions: [undoButton(undo)] },
       );
     }
 
     const soundOn = (after.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
-    const completedTask = after.tasks.find(t => t.id === id);
-    const quest = after.quests.find(q => q.id === target.questId);
+    const completedTask = after.tasks.find((t) => t.id === id);
+    const quest = after.quests.find((q) => q.id === target.questId);
     // actions.complete records the day the first time it is won; only then celebrate.
     const celebrateDayWon = after.dayWonOn !== before.dayWonOn;
-    const color: QuestColor = quest?.color ?? 'glacier';
+    const color: QuestColor = quest?.color ?? "glacier";
     const focusSecs = completedTask?.elapsedSeconds ?? target.elapsedSeconds;
-    const timeLabel = focusSecs >= 60 ? ` · ${formatDurationHM(focusSecs)} focused` : '';
+    const timeLabel = focusSecs >= 60 ? ` · ${formatDurationHM(focusSecs)} focused` : "";
 
     if (celebrateDayWon) {
       playDayWonChord(soundOn);
       emitReward(
         {
-          kind: 'day-won',
+          kind: "day-won",
           color,
-          title: 'Day won',
-          subtitle: `${quest?.name ?? 'North Star'}${timeLabel}`,
+          title: "Day won",
+          subtitle: `${quest?.name ?? "North Star"}${timeLabel}`,
           x: origin?.x,
           y: origin?.y,
         },
@@ -522,9 +545,9 @@ function useQuestState() {
       playTaskCompleteChime(soundOn);
       emitReward(
         {
-          kind: 'task',
+          kind: "task",
           color,
-          title: `${quest?.name ?? 'Completed'}${timeLabel}`,
+          title: `${quest?.name ?? "Completed"}${timeLabel}`,
           subtitle: target.title,
           x: origin?.x,
           y: origin?.y,
@@ -534,27 +557,31 @@ function useQuestState() {
     }
   };
 
-  const toggleChecklistItem = (taskId: string, itemId: string, origin?: { x?: number; y?: number }) => {
-    const { before, after } = commitOp(d => actions.toggleChecklistItem(d, taskId, itemId));
+  const toggleChecklistItem = (
+    taskId: string,
+    itemId: string,
+    origin?: { x?: number; y?: number },
+  ) => {
+    const { before, after } = commitOp((d) => actions.toggleChecklistItem(d, taskId, itemId));
     if (after === before) return;
-    const task = before.tasks.find(t => t.id === taskId);
+    const task = before.tasks.find((t) => t.id === taskId);
     const steps = task?.checklist ?? [];
-    const item = steps.find(i => i.id === itemId);
-    if (task && !task.done && item && !item.done && steps.every(i => i.done || i.id === itemId)) {
+    const item = steps.find((i) => i.id === itemId);
+    if (task && !task.done && item && !item.done && steps.every((i) => i.done || i.id === itemId)) {
       showActionToast({
-        message: 'All steps done',
+        message: "All steps done",
         detail: task.title,
-        actions: [{ label: 'Complete task', run: () => complete(taskId) }],
+        actions: [{ label: "Complete task", run: () => complete(taskId) }],
       });
     }
     if (item && !item.done) {
       const soundOn = (after.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
-      const quest = after.quests.find(q => q.id === task?.questId);
+      const quest = after.quests.find((q) => q.id === task?.questId);
       playSubstepTick(soundOn);
       emitReward(
         {
-          kind: 'substep',
-          color: quest?.color ?? 'glacier',
+          kind: "substep",
+          color: quest?.color ?? "glacier",
           x: origin?.x,
           y: origin?.y,
         },
@@ -571,15 +598,15 @@ function useQuestState() {
     const soundOn = (after.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
     playTomorrowLockedChime(soundOn);
     const firstMove = firstMoveTaskId
-      ? after.tasks.find(t => t.id === firstMoveTaskId)
+      ? after.tasks.find((t) => t.id === firstMoveTaskId)
       : undefined;
-    const quest = firstMove ? after.quests.find(q => q.id === firstMove.questId) : undefined;
+    const quest = firstMove ? after.quests.find((q) => q.id === firstMove.questId) : undefined;
     emitReward(
       {
-        kind: 'locked',
-        color: quest?.color ?? 'glacier',
-        title: 'Tomorrow locked in',
-        subtitle: firstMove ? `First move: ${firstMove.title}` : 'Your slate is set.',
+        kind: "locked",
+        color: quest?.color ?? "glacier",
+        title: "Tomorrow locked in",
+        subtitle: firstMove ? `First move: ${firstMove.title}` : "Your slate is set.",
       },
       2800,
     );
@@ -598,7 +625,7 @@ function useQuestState() {
     canAddNorthStar: activeQuests.length < MAX_NORTH_STARS,
     tasks: data.tasks,
     routines,
-    activeRoutines: routines.filter(r => !r.archived),
+    activeRoutines: routines.filter((r) => !r.archived),
     activeId: data.activeTimer.taskId,
     running,
     weeklyFloorGoal: data.weeklyFloorGoal,
@@ -640,10 +667,10 @@ function useQuestState() {
     addTask: (
       title: string,
       scheduledDate: string | null,
-      placement: 'top' | 'bottom',
+      placement: "top" | "bottom",
       questId: string,
     ) =>
-      apply(d =>
+      apply((d) =>
         actions.addTask(
           d,
           { id: crypto.randomUUID(), title, scheduledDate, questId },
@@ -651,7 +678,7 @@ function useQuestState() {
           todayRef.current,
         ),
       ),
-    updateTask: (id: string, patch: Partial<Omit<Task, 'id'>>) => {
+    updateTask: (id: string, patch: Partial<Omit<Task, "id">>) => {
       if (patch.scheduledDate !== undefined) {
         moveWithUndo(id, (d, at) => actions.updateTask(d, id, patch, at));
       } else {
@@ -659,19 +686,19 @@ function useQuestState() {
       }
     },
     addChecklistItem: (taskId: string, title: string) =>
-      apply(d => actions.addChecklistItem(d, taskId, { id: crypto.randomUUID(), title })),
+      apply((d) => actions.addChecklistItem(d, taskId, { id: crypto.randomUUID(), title })),
     toggleChecklistItem,
     renameChecklistItem: (taskId: string, itemId: string, title: string) =>
-      apply(d => actions.renameChecklistItem(d, taskId, itemId, title)),
+      apply((d) => actions.renameChecklistItem(d, taskId, itemId, title)),
     removeChecklistItem: (taskId: string, itemId: string) =>
-      apply(d => actions.removeChecklistItem(d, taskId, itemId)),
+      apply((d) => actions.removeChecklistItem(d, taskId, itemId)),
     moveTaskToTarget: (
       draggedId: string,
       targetId: string,
-      position: 'before' | 'after',
+      position: "before" | "after",
       promoteTopIfPaused = false,
     ) =>
-      moveWithUndo(draggedId, d =>
+      moveWithUndo(draggedId, (d) =>
         actions.moveTaskToTarget(
           d,
           draggedId,
@@ -681,28 +708,28 @@ function useQuestState() {
           promoteTopIfPaused,
         ),
       ),
-    moveTaskToDate: (
-      draggedId: string,
-      scheduledDate: string | null,
-      promoteTopIfPaused = false,
-    ) =>
-      moveWithUndo(draggedId, d =>
+    moveTaskToDate: (draggedId: string, scheduledDate: string | null, promoteTopIfPaused = false) =>
+      moveWithUndo(draggedId, (d) =>
         actions.moveTaskToDate(d, draggedId, scheduledDate, todayRef.current, promoteTopIfPaused),
       ),
     carryOverUnfinished: (taskId: string, scheduledDate: string | null) =>
-      moveWithUndo(taskId, d => actions.carryOverUnfinished(d, taskId, scheduledDate, todayRef.current)),
+      moveWithUndo(taskId, (d) =>
+        actions.carryOverUnfinished(d, taskId, scheduledDate, todayRef.current),
+      ),
     shiftTaskWeek: (draggedId: string, deltaDays: number) =>
-      moveWithUndo(draggedId, d => actions.shiftTaskWeek(d, draggedId, deltaDays, todayRef.current)),
+      moveWithUndo(draggedId, (d) =>
+        actions.shiftTaskWeek(d, draggedId, deltaDays, todayRef.current),
+      ),
     applyTodayRanking: (orderedIds: string[], rankedIds: string[], deferredIds: string[]) =>
       apply((d, at) =>
         actions.applyTodayRanking(d, orderedIds, rankedIds, deferredIds, todayRef.current, at),
       ),
     deleteTask,
     addQuest: (name: string, color: QuestColor, why?: string) =>
-      apply(d => actions.addQuest(d, { id: crypto.randomUUID(), name, color, why })),
+      apply((d) => actions.addQuest(d, { id: crypto.randomUUID(), name, color, why })),
     updateQuest: (id: string, patch: Parameters<typeof actions.updateQuest>[2]) =>
-      apply(d => actions.updateQuest(d, id, patch)),
-    deleteQuest: (id: string) => apply(d => actions.deleteQuest(d, id)),
+      apply((d) => actions.updateQuest(d, id, patch)),
+    deleteQuest: (id: string) => apply((d) => actions.deleteQuest(d, id)),
     addRoutine: (
       title: string,
       questId: string,
@@ -710,7 +737,7 @@ function useQuestState() {
       estimatedMinutes: number,
       scheduledTime?: string,
     ) =>
-      apply(d =>
+      apply((d) =>
         actions.addRoutine(d, {
           id: crypto.randomUUID(),
           title,
@@ -720,16 +747,16 @@ function useQuestState() {
           estimatedMinutes,
         }),
       ),
-    updateRoutine: (id: string, patch: Partial<Omit<Routine, 'id' | 'logsByDate'>>) =>
-      apply(d => actions.updateRoutine(d, id, patch)),
-    deleteRoutine: (id: string) => apply(d => actions.deleteRoutine(d, id)),
+    updateRoutine: (id: string, patch: Partial<Omit<Routine, "id" | "logsByDate">>) =>
+      apply((d) => actions.updateRoutine(d, id, patch)),
+    deleteRoutine: (id: string) => apply((d) => actions.deleteRoutine(d, id)),
     toggleRoutineDone: (id: string, dateISO: string = todayRef.current) =>
-      apply(d => actions.toggleRoutineDone(d, id, dateISO)),
+      apply((d) => actions.toggleRoutineDone(d, id, dateISO)),
     setRoutineDayMinutes: (id: string, minutes: number, dateISO: string = todayRef.current) =>
-      apply(d => actions.setRoutineDayMinutes(d, id, dateISO, minutes)),
-    setWeeklyFloorGoal: (hours: number) => apply(d => actions.setWeeklyFloorGoal(d, hours)),
-    setDailyFloorGoal: (hours: number) => apply(d => actions.setDailyFloorGoal(d, hours)),
-    setSettings: (patch: Partial<FocusSettings>) => apply(d => actions.setSettings(d, patch)),
+      apply((d) => actions.setRoutineDayMinutes(d, id, dateISO, minutes)),
+    setWeeklyFloorGoal: (hours: number) => apply((d) => actions.setWeeklyFloorGoal(d, hours)),
+    setDailyFloorGoal: (hours: number) => apply((d) => actions.setDailyFloorGoal(d, hours)),
+    setSettings: (patch: Partial<FocusSettings>) => apply((d) => actions.setSettings(d, patch)),
     saveWeeklyReview: (
       weekStartISO: string,
       patch: { rating?: WeeklyReviewRating | null; note?: string },
@@ -739,8 +766,8 @@ function useQuestState() {
       patch: { rating?: number | null; plus?: string[]; minus?: string[]; note?: string },
     ) => apply((d, at) => actions.saveDailyReview(d, dateISO, patch, at)),
     lockTomorrow,
-    unlockDailyReview: (dateISO: string) => apply(d => actions.unlockDailyReview(d, dateISO)),
-    clearAllData: () => apply(d => actions.clearAllData(d)),
+    unlockDailyReview: (dateISO: string) => apply((d) => actions.unlockDailyReview(d, dateISO)),
+    clearAllData: () => apply((d) => actions.clearAllData(d)),
     importBackup: (jsonText: string): boolean => {
       try {
         const parsed = JSON.parse(jsonText);
@@ -789,12 +816,12 @@ function LiveClock({
     const onVisibility = () => {
       if (!document.hidden) sync();
     };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('focus', sync);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", sync);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', sync);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", sync);
     };
   }, [running, onTick]);
   return <ClockContext.Provider value={now}>{children}</ClockContext.Provider>;
@@ -825,6 +852,6 @@ export function useLiveElapsed(task: Task | undefined): number {
 
 export function useQuest() {
   const state = useContext(QuestContext);
-  if (!state) throw new Error('QuestProvider is required');
+  if (!state) throw new Error("QuestProvider is required");
   return state;
 }

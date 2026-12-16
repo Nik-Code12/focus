@@ -1,4 +1,4 @@
-import { addDaysISO, type DailyReviewEntry } from '@/lib/quest-model';
+import { addDaysISO, type DailyReviewEntry } from "@/lib/quest-model";
 
 /** How many calendar days the History trend chart covers, ending today. */
 export const HISTORY_TREND_DAYS = 30;
@@ -56,19 +56,20 @@ export function buildHistoryTrend(
     const entry = reviews[dateISO];
     if (!entry) continue;
     const score = entry.snapshot ? entry.snapshot.score : null;
-    const rating = typeof entry.rating === 'number' ? entry.rating : null;
+    const rating = typeof entry.rating === "number" ? entry.rating : null;
     if (score === null && rating === null) continue;
     points.push({ dateISO, day, score, rating });
   }
-  const ticks: HistoryTrend['ticks'] = [];
-  for (let day = days - 1; day >= 0; day -= 7) ticks.unshift({ day, dateISO: addDaysISO(startISO, day) });
+  const ticks: HistoryTrend["ticks"] = [];
+  for (let day = days - 1; day >= 0; day -= 7)
+    ticks.unshift({ day, dateISO: addDaysISO(startISO, day) });
   return {
     startISO,
     endISO,
     days,
     points,
-    scoreRuns: runsOf(points, p => p.score !== null),
-    ratingRuns: runsOf(points, p => p.rating !== null),
+    scoreRuns: runsOf(points, (p) => p.score !== null),
+    ratingRuns: runsOf(points, (p) => p.rating !== null),
     ticks,
   };
 }

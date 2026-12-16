@@ -94,7 +94,8 @@ function createCaptureQueue({ file, deliver, report, ackTimeoutMs = 3000 }) {
         capture.id,
         setTimeout(() => {
           timers.delete(capture.id);
-          if (pending.some((p) => p.id === capture.id)) report({ id: capture.id, status: "queued" });
+          if (pending.some((p) => p.id === capture.id))
+            report({ id: capture.id, status: "queued" });
         }, ackTimeoutMs),
       );
       return true;

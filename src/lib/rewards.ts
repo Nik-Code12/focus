@@ -1,8 +1,8 @@
-import type { QuestColor } from '@/lib/quest-model';
+import type { QuestColor } from "@/lib/quest-model";
 
 export type RewardEvent = {
   id: number;
-  kind: 'task' | 'substep' | 'day-won' | 'locked' | 'sprint';
+  kind: "task" | "substep" | "day-won" | "locked" | "sprint";
   color: QuestColor;
   title?: string | undefined;
   subtitle?: string | undefined;
@@ -13,8 +13,8 @@ export type RewardEvent = {
 let audioCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (typeof window === "undefined") return null;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
     // Still allow sound if user explicitly enabled it; reduced-motion only affects motion.
   }
   const Ctor =
@@ -23,7 +23,7 @@ function getAudioContext(): AudioContext | null {
   if (!Ctor) return null;
   try {
     if (!audioCtx) audioCtx = new Ctor();
-    if (audioCtx.state === 'suspended') {
+    if (audioCtx.state === "suspended") {
       void audioCtx.resume().catch(() => {});
     }
     return audioCtx;
@@ -38,7 +38,7 @@ function playTone(
   startOffset: number,
   duration: number,
   peakGain: number,
-  type: OscillatorType = 'sine',
+  type: OscillatorType = "sine",
 ) {
   const now = ctx.currentTime + startOffset;
   const osc = ctx.createOscillator();
@@ -60,9 +60,9 @@ export function playTaskCompleteChime(enabled: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
-    playTone(ctx, 523.25, 0, 0.24, 0.09, 'sine'); // C5
-    playTone(ctx, 783.99, 0.075, 0.36, 0.085, 'triangle'); // G5
-    playTone(ctx, 1046.5, 0.14, 0.42, 0.045, 'sine'); // C6 overtone
+    playTone(ctx, 523.25, 0, 0.24, 0.09, "sine"); // C5
+    playTone(ctx, 783.99, 0.075, 0.36, 0.085, "triangle"); // G5
+    playTone(ctx, 1046.5, 0.14, 0.42, 0.045, "sine"); // C6 overtone
   } catch {
     /* ignore audio restrictions */
   }
@@ -74,7 +74,7 @@ export function playSubstepTick(enabled: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
-    playTone(ctx, 880, 0, 0.07, 0.045, 'sine');
+    playTone(ctx, 880, 0, 0.07, 0.045, "sine");
   } catch {
     /* ignore */
   }
@@ -86,10 +86,10 @@ export function playDayWonChord(enabled: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
-    playTone(ctx, 523.25, 0, 0.45, 0.075, 'sine'); // C5
-    playTone(ctx, 659.25, 0.08, 0.5, 0.07, 'sine'); // E5
-    playTone(ctx, 783.99, 0.16, 0.55, 0.07, 'triangle'); // G5
-    playTone(ctx, 1046.5, 0.25, 0.65, 0.06, 'sine'); // C6
+    playTone(ctx, 523.25, 0, 0.45, 0.075, "sine"); // C5
+    playTone(ctx, 659.25, 0.08, 0.5, 0.07, "sine"); // E5
+    playTone(ctx, 783.99, 0.16, 0.55, 0.07, "triangle"); // G5
+    playTone(ctx, 1046.5, 0.25, 0.65, 0.06, "sine"); // C6
   } catch {
     /* ignore */
   }
@@ -101,10 +101,10 @@ export function playSprintDoneChime(enabled: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
-    playTone(ctx, 783.99, 0, 0.6, 0.07, 'sine'); // G5
-    playTone(ctx, 1174.66, 0.02, 0.45, 0.025, 'sine'); // D6 overtone
-    playTone(ctx, 783.99, 0.55, 0.8, 0.07, 'sine'); // G5 again
-    playTone(ctx, 1174.66, 0.57, 0.6, 0.025, 'sine');
+    playTone(ctx, 783.99, 0, 0.6, 0.07, "sine"); // G5
+    playTone(ctx, 1174.66, 0.02, 0.45, 0.025, "sine"); // D6 overtone
+    playTone(ctx, 783.99, 0.55, 0.8, 0.07, "sine"); // G5 again
+    playTone(ctx, 1174.66, 0.57, 0.6, 0.025, "sine");
   } catch {
     /* ignore */
   }
@@ -116,8 +116,8 @@ export function playTomorrowLockedChime(enabled: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
-    playTone(ctx, 440, 0, 0.25, 0.07, 'sine'); // A4
-    playTone(ctx, 659.25, 0.09, 0.42, 0.08, 'triangle'); // E5
+    playTone(ctx, 440, 0, 0.25, 0.07, "sine"); // A4
+    playTone(ctx, 659.25, 0.09, 0.42, 0.08, "triangle"); // E5
   } catch {
     /* ignore */
   }

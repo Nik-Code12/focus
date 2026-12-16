@@ -15,7 +15,12 @@ function cleanText(value) {
  *           setTimer?: (fn: () => void, ms: number) => unknown,
  *           clearTimer?: (handle: unknown) => void }} options
  */
-function createSprintAlert({ fire, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createSprintAlert({
+  fire,
+  now = Date.now,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}) {
   let handle = null;
 
   function cancel() {

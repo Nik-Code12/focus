@@ -34,11 +34,7 @@ async function main() {
     const serverMod = await import(pathToFileURL(outputServerEntry).href);
     const handler = serverMod.default ?? serverMod;
     if (handler && typeof handler.fetch === "function") {
-      const res = await handler.fetch(
-        new Request("http://127.0.0.1/"),
-        {},
-        { waitUntil() {} },
-      );
+      const res = await handler.fetch(new Request("http://127.0.0.1/"), {}, { waitUntil() {} });
       const html = await res.text();
       fs.writeFileSync(path.join(distDir, "index.html"), html, "utf-8");
       console.log(`Exported pre-rendered dist/index.html (${html.length} bytes)`);

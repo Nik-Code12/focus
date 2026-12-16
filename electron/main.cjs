@@ -39,9 +39,12 @@ const dataSetup = prepareDataDir({
 });
 const dataDir = dataSetup.dataDir;
 if (dataSetup.migrated) console.log(`[focus] Moved data to ${dataSetup.movedTo}`);
-if (dataSetup.error) console.error(`[focus] Could not move data (${dataSetup.error}); using ${dataDir}`);
+if (dataSetup.error)
+  console.error(`[focus] Could not move data (${dataSetup.error}); using ${dataDir}`);
 if (dataSetup.legacyLeftover) {
-  console.warn(`[focus] Using ${dataDir}; older data in ${dataSetup.legacyLeftover} was not moved.`);
+  console.warn(
+    `[focus] Using ${dataDir}; older data in ${dataSetup.legacyLeftover} was not moved.`,
+  );
 }
 const dataFile = path.join(dataDir, "focus-data.json");
 const desktopSettingsFile = path.join(dataDir, "desktop-settings.json");
@@ -258,7 +261,9 @@ const sprintAlert = createSprintAlert({
 const fromMainWindow = (event) =>
   Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
 const fromCaptureWindow = (event) =>
-  Boolean(captureWindow && !captureWindow.isDestroyed() && event.sender === captureWindow.webContents);
+  Boolean(
+    captureWindow && !captureWindow.isDestroyed() && event.sender === captureWindow.webContents,
+  );
 
 function showMainWindow() {
   if (!mainWindow) return;
