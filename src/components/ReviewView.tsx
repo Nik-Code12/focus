@@ -31,6 +31,7 @@ import {
   type Quest,
 } from '@/lib/quest-model';
 import { formatHoursMinutes, safePercent } from '@/lib/analytics';
+import { buildHistoryTrend, type HistoryTrend, type TrendPoint } from '@/lib/history-trend';
 
 export type ReviewTab = 'today' | 'history' | 'weekly';
 
@@ -45,6 +46,7 @@ export function reviewTabFromParam(param: unknown): ReviewTab | undefined {
 
 const RATINGS_10 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 const MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
+const MONTH_DAY_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 const SHORT_DAY_FMT = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',
   month: 'short',
@@ -734,8 +736,90 @@ function DailyCloseoutTab() {
   );
 }
 
+/** Horizontal position (percent) of day `day` of `days`; a small margin keeps edge dots whole. */
+const trendX = (day: number, days: number) => 1.5 + (days > 1 ? (day / (days - 1)) * 97 : 48.5);
+/** Vertical position in the 0–130 chart box of a 0–100 value (top 15, bottom 115). */
+const trendY = (value: number) => 115 - value;
+const CHART_HEIGHT = 130;
+
+/**
+ * Score and day rating over the last 30 calendar days. The lines are an SVG stretched to the
+ * panel's width; the dots are HTML on top, so they stay round at any width.
+ */
+function HistoryTrendChart({ trend }: { trend: HistoryTrend }) {
+  const { days, points, scoreRuns, ratingRuns, ticks, endISO } = trend;
+  const x = (day: number) => trendX(day, days);
+  const line = (run: TrendPoint[], value: (p: TrendPoint) => number) =>
+    run.map(p => `${x(p.day)},${trendY(value(p))}`).join(' ');
+  const dayLabel = (dateISO: string) => MONTH_DAY_FMT.format(parseLocalDateISO(dateISO));
+  const scored = points.filter(p => p.score !== null).length;
+
+  return (
+    <div className="history-chart">
+      <div
+        className="history-chart-plot"
+        role="img"
+        aria-label={`Score and day rating for the last ${days} days: ${scored} scored closeouts`}
+      >
+        <svg className="history-chart-svg" viewBox={`0 0 100 ${CHART_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
+          {[115, 65, 15].map(y => (
+            <line key={y} x1="0" x2="100" y1={y} y2={y} className="history-grid-line" />
+          ))}
+          {scoreRuns
+            .filter(run => run.length > 1)
+            .map(run => (
+              <polyline key={`s-${run[0]?.dateISO}`} className="history-line-score" points={line(run, p => p.score ?? 0)} />
+            ))}
+          {ratingRuns
+            .filter(run => run.length > 1)
+            .map(run => (
+              <polyline
+                key={`r-${run[0]?.dateISO}`}
+                className="history-line-rating"
+                points={line(run, p => (p.rating ?? 0) * 10)}
+              />
+            ))}
+        </svg>
+        {points.map(p => {
+          const label = dayLabel(p.dateISO);
+          return (
+            <span key={p.dateISO} aria-hidden="true">
+              {p.score !== null && (
+                <span
+                  className="history-dot is-score"
+                  style={{ left: `${x(p.day)}%`, top: `${(trendY(p.score) / CHART_HEIGHT) * 100}%` }}
+                  title={`${label} · score ${p.score}/100`}
+                />
+              )}
+              {p.rating !== null && (
+                <span
+                  className="history-dot is-rating"
+                  style={{ left: `${x(p.day)}%`, top: `${(trendY(p.rating * 10) / CHART_HEIGHT) * 100}%` }}
+                  title={`${label} · rated ${p.rating}/10`}
+                />
+              )}
+            </span>
+          );
+        })}
+        {points.length === 0 && <p className="history-chart-empty">No closeouts in the last {days} days</p>}
+      </div>
+      <div className="history-chart-axis" aria-hidden="true">
+        {ticks.map(t => (
+          <span
+            key={t.dateISO}
+            className={t.dateISO === endISO ? 'is-last' : ''}
+            style={{ left: `${x(t.day)}%` }}
+          >
+            {t.dateISO === endISO ? 'Today' : dayLabel(t.dateISO)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ReviewHistoryTab() {
-  const { dailyReviews, quests } = useQuest();
+  const { dailyReviews, quests, todayISO } = useQuest();
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
 
@@ -765,8 +849,8 @@ function ReviewHistoryTab() {
     [entries, selectedMonth],
   );
 
-  // Last 30 saved entries in chronological order for trend chart
-  const chartPoints = useMemo(() => entries.slice(0, 30).reverse(), [entries]);
+  // The last 30 calendar days, one slot per day, so days without a closeout show as gaps.
+  const trend = useMemo(() => buildHistoryTrend(dailyReviews, todayISO), [dailyReviews, todayISO]);
 
   const avgScore = useMemo(() => {
     const scored = entries.filter(e => e.entry.snapshot);
@@ -825,63 +909,8 @@ function ReviewHistoryTab() {
           </div>
         </div>
 
+        <HistoryTrendChart trend={trend} />
         <div className="history-chart-wrap">
-          <svg
-            className="history-chart-svg"
-            viewBox="0 0 600 130"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="Daily objective score vs subjective rating trend"
-          >
-            <line x1="0" x2="600" y1="115" y2="115" className="history-grid-line" />
-            <line x1="0" x2="600" y1="65" y2="65" className="history-grid-line" />
-            <line x1="0" x2="600" y1="15" y2="15" className="history-grid-line" />
-            {chartPoints.length > 1 && (
-              <>
-                <polyline
-                  className="history-line-score"
-                  points={chartPoints
-                    .map((p, i) => {
-                      const x = (i / (chartPoints.length - 1)) * 580 + 10;
-                      const score = p.entry.snapshot?.score ?? 0;
-                      const y = 115 - (score / 100) * 100;
-                      return `${x},${y}`;
-                    })
-                    .join(' ')}
-                />
-                {chartPoints.some(p => typeof p.entry.rating === 'number') && (
-                  <polyline
-                    className="history-line-rating"
-                    points={chartPoints
-                      .map((p, i) => {
-                        if (typeof p.entry.rating !== 'number') return null;
-                        const x = (i / (chartPoints.length - 1)) * 580 + 10;
-                        const y = 115 - (p.entry.rating / 10) * 100;
-                        return `${x},${y}`;
-                      })
-                      .filter(Boolean)
-                      .join(' ')}
-                  />
-                )}
-              </>
-            )}
-            {chartPoints.map((p, i) => {
-              const x =
-                chartPoints.length === 1
-                  ? 300
-                  : (i / (chartPoints.length - 1)) * 580 + 10;
-              const score = p.entry.snapshot?.score ?? 0;
-              const sy = 115 - (score / 100) * 100;
-              const ry =
-                typeof p.entry.rating === 'number' ? 115 - (p.entry.rating / 10) * 100 : null;
-              return (
-                <g key={p.dateISO}>
-                  <circle cx={x} cy={sy} r="3.5" className="history-dot-score" />
-                  {ry !== null && <circle cx={x} cy={ry} r="3.5" className="history-dot-rating" />}
-                </g>
-              );
-            })}
-          </svg>
           <div className="history-chart-legend">
             <span>
               <i className="legend-dot-score" /> Objective score (0–100)
