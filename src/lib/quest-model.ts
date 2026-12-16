@@ -137,6 +137,8 @@ export type QuestData = {
   /** Local ISO date -> daily closeout */
   dailyReviews?: Record<string, DailyReviewEntry>;
   settings?: FocusSettings;
+  /** Last focus day whose "Day won" celebration has played (it plays once per day). */
+  dayWonOn?: string;
 };
 
 export const DEFAULT_WEEKLY_FLOOR_GOAL = 20;

@@ -1877,6 +1877,21 @@ export function HomeView() {
           </div>
         </div>
       )}
+      {activeQuests.length === 0 && (
+        <div className="north-star-setup" role="status">
+          <Compass aria-hidden="true" />
+          <div>
+            <strong>Set your first North Star.</strong>
+            <span>
+              Every task points to one of up to three. Anything you add before then joins your
+              first North Star.
+            </span>
+          </div>
+          <Button size="sm" asChild>
+            <Link to="/quests">Set North Stars</Link>
+          </Button>
+        </div>
+      )}
       <div className="home-grid">
         <section className="work-queue">
           <div className="section-heading">

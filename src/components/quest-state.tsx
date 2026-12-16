@@ -315,7 +315,6 @@ function useQuestState() {
     setData(d => {
       const target = d.tasks.find(t => t.id === id);
       const wasDone = target?.done ?? false;
-      const wasDayWon = isDayWon(d.tasks, todayRef.current);
       const next = actions.complete(d, id, at);
       if (next !== d) {
         saveData(next);
@@ -323,12 +322,13 @@ function useQuestState() {
           const soundOn = (next.settings?.sound ?? DEFAULT_SETTINGS.sound) !== false;
           const completedTask = next.tasks.find(t => t.id === id);
           const quest = next.quests.find(q => q.id === target.questId);
-          const nowDayWon = isDayWon(next.tasks, todayRef.current);
+          // actions.complete records the day the first time it is won; only then celebrate.
+          const celebrateDayWon = next.dayWonOn !== d.dayWonOn;
           const color: QuestColor = quest?.color ?? 'glacier';
           const focusSecs = completedTask?.elapsedSeconds ?? target.elapsedSeconds;
           const timeLabel = focusSecs >= 60 ? ` · ${formatDurationHM(focusSecs)} focused` : '';
 
-          if (!wasDayWon && nowDayWon) {
+          if (celebrateDayWon) {
             playDayWonChord(soundOn);
             emitReward(
               {

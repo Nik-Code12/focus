@@ -10,6 +10,7 @@ import {
   focusDayISO,
   getTaskTimeByDate,
   getWeekStartISO,
+  isDayWon,
   isValidDateISO,
   isValidTimeHHMM,
   MAX_NORTH_STARS,
@@ -22,6 +23,7 @@ import {
   seedData,
   splitIntervalByLocalDate,
   sumTimeByDate,
+  tasksWithLiveTimer,
   toLocalDateISO,
   type ActiveTimer,
   type ChecklistItem,
@@ -432,6 +434,7 @@ export function parseAndNormalizeData(raw: unknown, todayArg?: string): QuestDat
     dailyFloorGoal,
     ...(dailyReviews ? { dailyReviews } : {}),
     ...(settings ? { settings } : {}),
+    ...(isValidDateISO(candidate.dayWonOn) ? { dayWonOn: candidate.dayWonOn } : {}),
   };
 
   return beginDay(normalized, todayISO);
@@ -692,6 +695,16 @@ export const actions = {
         return { ...rest, done: false };
       }),
     };
+    // This completion wins the day: remember it so the celebration plays once per day,
+    // not again after a task is added and finished.
+    if (
+      !task.done &&
+      next.dayWonOn !== completedDateISO &&
+      !isDayWon(data.tasks, completedDateISO) &&
+      isDayWon(next.tasks, completedDateISO)
+    ) {
+      next = { ...next, dayWonOn: completedDateISO };
+    }
     if (!task.done && next.activeTimer.taskId === id) {
       const following = next.tasks.find(
         x => !x.done && x.scheduledDate === task.scheduledDate && x.id !== id,
@@ -977,18 +990,28 @@ export const actions = {
     if (!quest.name.trim()) return data;
     if (data.quests.filter(q => !q.archived).length >= MAX_NORTH_STARS) return data;
     const why = quest.why?.trim();
+    const quests: Quest[] = [
+      ...data.quests,
+      {
+        id: quest.id,
+        name: quest.name.trim(),
+        color: quest.color,
+        archived: false,
+        ...(why ? { why: why.slice(0, 140) } : {}),
+      },
+    ];
+    // Tasks and routines added while there was no North Star join the first one, so every
+    // task points to a North Star.
+    const isFirst = !data.quests.some(q => !q.archived);
+    if (!isFirst) return { ...data, quests };
+    const known = new Set(data.quests.map(q => q.id));
+    const adopt = <T extends { questId: string }>(item: T): T =>
+      known.has(item.questId) ? item : { ...item, questId: quest.id };
     return {
       ...data,
-      quests: [
-        ...data.quests,
-        {
-          id: quest.id,
-          name: quest.name.trim(),
-          color: quest.color,
-          archived: false,
-          ...(why ? { why: why.slice(0, 140) } : {}),
-        },
-      ],
+      quests,
+      tasks: data.tasks.map(adopt),
+      ...(data.routines ? { routines: data.routines.map(adopt) } : {}),
     };
   },
 
@@ -1099,8 +1122,9 @@ export const actions = {
           ? patch.rating
           : existing?.rating;
     const nextNote = patch.note !== undefined ? patch.note.slice(0, 500) : existing?.note;
+    // Include a running session up to now, so locking mid-sprint matches what the closeout shows.
     const liveCard = computeDayScorecard(
-      data.tasks,
+      tasksWithLiveTimer(data.tasks, data.activeTimer, now, dayStartHourOf(data)),
       data.routines ?? [],
       dateISO,
       data.dailyFloorGoal ?? DEFAULT_DAILY_FLOOR_GOAL,
