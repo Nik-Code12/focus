@@ -1,0 +1,28 @@
+# Packs the Windows app: npm run package:win
+#
+# There is no installer on purpose. Smart App Control, which is on in many Windows 11 systems, blocks
+# unsigned programs it doesn't know. The untouched Electron program is known, so it stays exactly as
+# it is (signAndEditExecutable: false) and Focus creates its own shortcuts, see electron/shortcuts.cjs.
+appId: com.focus.desktop
+productName: Focus
+directories:
+  output: release
+# The desktop shell only uses Node's own modules, so no packages are bundled.
+files:
+  - dist/**
+  - electron/**
+  - public/focus-icon.ico
+  - package.json
+  - "!node_modules/**"
+# Shortcuts need an icon outside the packed app.
+extraResources:
+  - public/focus-icon.ico
+# Writing the checksum of the packed app into Focus.exe would change it as well.
+disableAsarIntegrity: true
+compression: normal
+electronLanguages: [en-US, de]
+win:
+  target: zip
+  signAndEditExecutable: false
+  artifactName: Focus-${version}-windows.zip
+publish: null

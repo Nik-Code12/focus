@@ -1,9 +1,9 @@
-import type { QuestColor } from "@/lib/quest-model";
+import type { OrbColor } from "@/lib/model";
 
 export type QuickCaptureNorthStar = {
   id: string;
   name: string;
-  color: QuestColor;
+  color: OrbColor;
 };
 
 export type QuickCapturePayload = {
@@ -50,6 +50,8 @@ export type FocusDesktopAPI = {
   openDataFolder?: () => void;
   scheduleSprintAlert?: (alert: SprintAlert) => void;
   cancelSprintAlert?: () => void;
+  /** A notification when the evening session starts; null cancels it. */
+  scheduleEveningAlert?: (alert: SprintAlert | null) => void;
   getDesktopSettings?: () => Promise<DesktopSettings>;
   setDesktopSettings?: (
     patch: Partial<Pick<DesktopSettings, "launchAtLogin" | "trayEnabled">>,

@@ -5,17 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Quick Capture · Focus</title>
     <style>
+      @font-face {
+        font-family: "Hanken Grotesk";
+        src: url("../dist/fonts/hanken-grotesk.woff2") format("woff2");
+        font-weight: 100 900;
+      }
       :root {
-        --fg: #1d2635;
-        --muted: #6c7a90;
-        --border: rgba(190, 202, 222, 0.72);
-        --glass: rgba(248, 250, 253, 0.94);
-        --pill: rgba(236, 241, 248, 0.85);
-        --glacier: #5499d8;
-        --rose: #dc6d7d;
-        --violet: #8e70df;
-        --green: #4ead76;
-        --teal: #3ea5b5;
+        color-scheme: light dark;
+        --fg: light-dark(#0b1f38, #f3f4ff);
+        --muted: light-dark(#51647c, #a9aed6);
+        --border: light-dark(#d9e3f0, #23265c);
+        --page: light-dark(#f6f9fe, #070828);
+        --fill: light-dark(#e6edf7, #15184a);
+        --pill: linear-gradient(90deg, #4a99fd, #7cc0ff 34%, #b7cbff 62%, #ffc3a6 92%);
+        --sky: #5aa2ff;
+        --ember: #ff6a3d;
+        --meadow: #3fb58f;
+        --iris: #a06bff;
+        --dawn: #ffa88c;
+      }
+      button {
+        font-family: inherit;
       }
       * {
         box-sizing: border-box;
@@ -25,7 +35,7 @@
         margin: 0;
         padding: 0;
         background: transparent;
-        font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+        font-family: "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
         color: var(--fg);
         overflow: hidden;
         user-select: none;
@@ -34,12 +44,10 @@
          (main.cjs sizes the window to the shell plus these margins). */
       .shell {
         margin: 16px 20px 28px;
-        border-radius: 16px;
-        background: var(--glass);
-        border: 1px solid rgba(255, 255, 255, 0.92);
-        box-shadow:
-          0 10px 26px -8px rgba(24, 40, 72, 0.24),
-          inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        border-radius: 22px;
+        background: var(--page);
+        border: 1px solid var(--border);
+        box-shadow: 0 10px 26px -8px rgba(24, 40, 72, 0.4);
         overflow: hidden;
       }
       .input-row {
@@ -52,21 +60,10 @@
       .ring-icon {
         width: 18px;
         height: 18px;
-        border: 2px solid var(--fg);
         border-radius: 50%;
-        position: relative;
+        background: var(--pill);
+        box-shadow: inset 0 -5px 6px rgb(255 255 255 / 0.7);
         flex: none;
-      }
-      .ring-icon::after {
-        content: "";
-        position: absolute;
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: var(--glacier);
-        border: 1.5px solid #fff;
-        top: -4px;
-        left: 7px;
       }
       input {
         flex: 1;
@@ -88,7 +85,6 @@
         justify-content: space-between;
         gap: 8px;
         padding: 9px 14px;
-        background: rgba(241, 245, 251, 0.65);
       }
       .stars {
         display: flex;
@@ -110,7 +106,7 @@
         padding: 0 10px;
         border-radius: 999px;
         border: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.6);
+        background: var(--fill);
         color: var(--muted);
         font-size: 11.5px;
         font-weight: 500;
@@ -122,13 +118,13 @@
         white-space: nowrap;
       }
       .star-btn:hover {
-        background: #fff;
+        background: var(--page);
         color: var(--fg);
       }
       .star-btn.selected {
-        background: #fff;
+        background: var(--page);
         color: var(--fg);
-        border-color: var(--c, var(--glacier));
+        border-color: var(--c, var(--sky));
         box-shadow: 0 1px 4px rgba(24, 40, 72, 0.08);
       }
       .star-name {
@@ -140,7 +136,7 @@
         width: 7px;
         height: 7px;
         border-radius: 50%;
-        background: var(--c, var(--glacier));
+        background: var(--c, var(--sky));
         flex: none;
       }
       .key-hint {
@@ -158,17 +154,17 @@
       .target-btn {
         height: 28px;
         padding: 0 10px;
-        border-radius: 8px;
+        border-radius: 99px;
         border: 1px solid var(--border);
-        background: var(--pill);
+        background: var(--fill);
         color: var(--fg);
         font-size: 11px;
         font-weight: 550;
         cursor: pointer;
       }
       .target-btn.is-today {
-        border-color: var(--glacier);
-        background: rgba(84, 153, 216, 0.15);
+        border-color: var(--sky);
+        background: var(--page);
       }
       .target-btn:disabled {
         opacity: 0.45;
@@ -177,10 +173,10 @@
       .save-btn {
         height: 28px;
         padding: 0 12px;
-        border-radius: 8px;
+        border-radius: 99px;
         border: 0;
-        background: var(--fg);
-        color: #fff;
+        background: var(--pill);
+        color: #0b0f1a;
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
@@ -195,7 +191,6 @@
         padding: 5px 16px 7px;
         font-size: 10px;
         color: var(--muted);
-        background: rgba(241, 245, 251, 0.45);
       }
       .status-bar {
         display: flex;
@@ -205,14 +200,13 @@
         font-size: 11px;
         font-weight: 600;
         color: var(--muted);
-        background: rgba(241, 245, 251, 0.45);
       }
       .status-bar.is-added {
-        color: #2f7d52;
+        color: light-dark(#1f6a43, #8fe0b5);
         background: rgba(78, 173, 118, 0.12);
       }
       .status-bar.is-queued {
-        color: #8a6418;
+        color: light-dark(#7a5510, #ffd48a);
         background: rgba(230, 180, 80, 0.14);
       }
       [hidden] {
@@ -222,7 +216,7 @@
         padding: 1px 4px;
         border-radius: 4px;
         border: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.75);
+        background: var(--fill);
         font-family: inherit;
         font-size: 9.5px;
       }
@@ -236,7 +230,7 @@
           id="idea-input"
           type="text"
           autocomplete="off"
-          placeholder="Capture a task or idea..."
+          placeholder="What came up?"
           aria-label="Capture a task or idea"
         />
       </div>
@@ -247,26 +241,26 @@
             type="button"
             class="target-btn"
             id="target-btn"
-            title="Press Tab to toggle Backlog / Today"
+            title="Press Tab to switch between tonight and today"
           >
-            Backlog
+            Tonight
           </button>
           <button type="submit" class="save-btn" id="save-btn" disabled>Save</button>
         </div>
       </div>
       <div class="hint-bar" id="hint-bar">
         <span><kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>3</kbd> North Star</span>
-        <span><kbd>Tab</kbd> Backlog / Today · <kbd>Enter</kbd> Save · <kbd>Esc</kbd> Close</span>
+        <span><kbd>Tab</kbd> Tonight / Today · <kbd>Enter</kbd> Save · <kbd>Esc</kbd> Close</span>
       </div>
       <div class="status-bar" id="status-bar" role="status" aria-live="polite" hidden></div>
     </form>
     <script>
       const COLOR_MAP = {
-        rose: "var(--rose)",
-        violet: "var(--violet)",
-        green: "var(--green)",
-        teal: "var(--teal)",
-        glacier: "var(--glacier)",
+        sky: "var(--sky)",
+        ember: "var(--ember)",
+        meadow: "var(--meadow)",
+        iris: "var(--iris)",
+        dawn: "var(--dawn)",
       };
 
       const form = document.getElementById("capture-form");
@@ -319,7 +313,7 @@
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "star-btn" + (ns.id === selectedId ? " selected" : "");
-          btn.style.setProperty("--c", COLOR_MAP[ns.color] || "var(--glacier)");
+          btn.style.setProperty("--c", COLOR_MAP[ns.color] || "var(--sky)");
           btn.title = ns.name;
           btn.innerHTML =
             '<span class="dot"></span>' +
@@ -338,7 +332,7 @@
         });
 
         if (todayFull && target === "today") target = "backlog";
-        targetBtn.textContent = target === "today" ? "Today" : "Backlog";
+        targetBtn.textContent = target === "today" ? "Today" : "Tonight";
         targetBtn.className = "target-btn" + (target === "today" ? " is-today" : "");
         targetBtn.disabled = todayFull && target === "backlog";
         saveBtn.disabled = !input.value.trim();
@@ -419,9 +413,10 @@
         if (!result || result.id !== pendingId) return;
         if (result.status === "added") {
           pendingId = "";
-          const where = result.target === "today" ? "Today" : "Backlog";
+          const where = result.target === "today" ? "Today" : "Tonight";
           showStatus(
-            "✓ Added to " + where + (result.questName ? " · " + result.questName : ""),
+            (where === "Today" ? "Added to today" : "Kept for tonight") +
+              (result.questName ? " · " + result.questName : ""),
             "added",
           );
           closeSoon(900);

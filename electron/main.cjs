@@ -13,7 +13,7 @@ const {
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { createDataApi, localDateISO } = require("./data-api.cjs");
+const { createDataApi, createProposalApi, localDateISO } = require("./data-api.cjs");
 const { createCaptureQueue } = require("./capture-queue.cjs");
 const {
   CAPTURE_HEIGHT,
@@ -22,6 +22,7 @@ const {
 } = require("./capture-window.cjs");
 const { createSprintAlert } = require("./sprint-alert.cjs");
 const { prepareDataDir } = require("./data-dir.cjs");
+const { keepShortcuts } = require("./shortcuts.cjs");
 
 const projectRoot = path.resolve(__dirname, "..");
 const distDir = path.join(projectRoot, "dist");
@@ -69,7 +70,14 @@ const MIME_TYPES = {
   ".ico": "image/x-icon",
   ".png": "image/png",
   ".txt": "text/plain; charset=utf-8",
+  ".woff2": "font/woff2",
 };
+
+/** The page colour for the time of day, shown for the moment before the page is drawn. */
+function startColor(hour = new Date().getHours()) {
+  if (hour >= 5 && hour < 16) return "#f6f9fe";
+  return hour >= 16 && hour < 21 ? "#12060b" : "#03031f";
+}
 
 function loadDesktopSettings() {
   const defaults = {
@@ -109,7 +117,8 @@ function applyLoginItem(openAtLogin) {
       app.setLoginItemSettings({
         openAtLogin: Boolean(openAtLogin),
         path: process.execPath,
-        args: [projectRoot, "--background"],
+        // The installed app starts by itself; from the project folder Electron needs the folder.
+        args: app.isPackaged ? ["--background"] : [projectRoot, "--background"],
       });
     }
   } catch {
@@ -120,21 +129,14 @@ function applyLoginItem(openAtLogin) {
 function readFallbackQuickCaptureMeta() {
   try {
     if (!fs.existsSync(dataFile)) {
-      return {
-        northStars: [
-          { id: "north-1", name: "North Star 1", color: "violet" },
-          { id: "north-2", name: "North Star 2", color: "teal" },
-          { id: "north-3", name: "North Star 3", color: "green" },
-        ],
-        todayFull: false,
-      };
+      return { northStars: [], todayFull: false };
     }
     const parsed = JSON.parse(fs.readFileSync(dataFile, "utf-8"));
     const northStars = Array.isArray(parsed?.quests)
       ? parsed.quests
           .filter((q) => q && !q.archived)
           .slice(0, 3)
-          .map((q) => ({ id: q.id, name: q.name, color: q.color || "glacier" }))
+          .map((q) => ({ id: q.id, name: q.name, color: q.color || "sky" }))
       : [];
     const today = localDateISO();
     const todayOpen = Array.isArray(parsed?.tasks)
@@ -183,16 +185,20 @@ function listenOn(server, port) {
 async function startEmbeddedServer() {
   let port = 0;
   const allowedHosts = () => new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-  const handleDataApi = createDataApi({
-    dataDir,
-    // Only answer requests addressed to this server, which blocks DNS-rebinding pages.
-    isAllowedHost: (host) => allowedHosts().has(String(host || "").toLowerCase()),
-  });
+  // Only answer requests addressed to this server, which blocks DNS-rebinding pages.
+  const isAllowedHost = (host) => allowedHosts().has(String(host || "").toLowerCase());
+  const handleDataApi = createDataApi({ dataDir, isAllowedHost });
+  const handleProposalApi = createProposalApi({ dataDir, isAllowedHost });
 
   const server = http.createServer((req, res) => {
     const reqUrl = req.url || "/";
     if (reqUrl.startsWith("/api/data")) {
       handleDataApi(req, res);
+      return;
+    }
+
+    if (reqUrl.startsWith("/api/proposal")) {
+      handleProposalApi(req, res);
       return;
     }
 
@@ -245,18 +251,18 @@ const captureQueue = createCaptureQueue({
   },
 });
 
-// Sprint target reached. When the main window is focused its own chime and toast cover it;
-// otherwise (in the tray, minimized or behind other windows) a Windows notification does.
-let sprintNotification = null;
-const sprintAlert = createSprintAlert({
-  fire: ({ title, body, silent }) => {
-    const focused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
-    if (focused || !Notification.isSupported()) return;
-    sprintNotification = new Notification({ title, body, silent, icon: iconPath });
-    sprintNotification.on("click", () => showMainWindow());
-    sprintNotification.show();
-  },
-});
+// Two moments worth a Windows notification: 50 unbroken minutes and the evening session. When the
+// main window is in front, the page itself says so.
+let notification = null;
+function notify({ title, body, silent }) {
+  const focused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
+  if (focused || !Notification.isSupported()) return;
+  notification = new Notification({ title, body, silent, icon: iconPath });
+  notification.on("click", () => showMainWindow());
+  notification.show();
+}
+const sprintAlert = createSprintAlert({ fire: notify });
+const eveningAlert = createSprintAlert({ fire: notify });
 
 const fromMainWindow = (event) =>
   Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
@@ -415,6 +421,10 @@ if (!gotSingleInstanceLock) {
     if (fromMainWindow(event)) sprintAlert.cancel();
   });
 
+  ipcMain.on("evening-alert:schedule", (event, payload) => {
+    if (fromMainWindow(event)) eveningAlert.schedule(payload);
+  });
+
   ipcMain.handle("desktop-settings:get", () => desktopSettings);
   ipcMain.handle("desktop-settings:set", (_event, patch) => {
     if (patch && typeof patch === "object") {
@@ -436,6 +446,22 @@ if (!gotSingleInstanceLock) {
     const { server, port } = await startEmbeddedServer();
     embeddedServer = server;
 
+    // Test runs with their own data folder leave the user's icons alone.
+    if (process.platform === "win32" && app.isPackaged && !process.env.FOCUS_DATA_DIR) {
+      try {
+        keepShortcuts({
+          shell,
+          exe: process.execPath,
+          icon: path.join(process.resourcesPath, "public", "focus-icon.ico"),
+          appId: "com.focus.desktop",
+          startMenu: path.join(app.getPath("appData"), "Microsoft/Windows/Start Menu/Programs"),
+          desktop: app.getPath("desktop"),
+        });
+      } catch (err) {
+        console.error(`[focus] Could not create shortcuts: ${err}`);
+      }
+    }
+
     mainWindow = new BrowserWindow({
       width: 1360,
       height: 880,
@@ -443,7 +469,7 @@ if (!gotSingleInstanceLock) {
       minHeight: 560,
       title: "Focus",
       icon: iconPath,
-      backgroundColor: "#f1f4f9",
+      backgroundColor: startColor(),
       autoHideMenuBar: true,
       show: false,
       webPreferences: {
@@ -508,6 +534,7 @@ if (!gotSingleInstanceLock) {
     captureWindowCtrl.dispose();
     captureQueue.dispose();
     sprintAlert.cancel();
+    eveningAlert.cancel();
     if (embeddedServer) {
       embeddedServer.close();
     }

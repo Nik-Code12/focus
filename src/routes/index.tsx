@@ -1,23 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { HomeView } from "@/components/quest-workspace";
+import { FocusApp } from "@/components/app";
+
+const description = "Open it, know exactly what to do now, and do it.";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Today · Focus" },
-      {
-        name: "description",
-        content:
-          "Your North Star tasks, daily progress, and a calm space to focus on the next meaningful thing.",
-      },
-      { property: "og:title", content: "Today · Focus" },
-      {
-        property: "og:description",
-        content:
-          "Your North Star tasks, daily progress, and a calm space to focus on the next meaningful thing.",
-      },
+      { title: "Focus" },
+      { name: "description", content: description },
+      { property: "og:title", content: "Focus" },
+      { property: "og:description", content: description },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: HomeView,
+  component: FocusApp,
 });

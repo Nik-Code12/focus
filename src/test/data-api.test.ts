@@ -14,10 +14,12 @@ type CreateDataApi = (options: {
 }) => Handler;
 
 const require = createRequire(import.meta.url);
-const { createDataApi, localDateISO } = require("../../electron/data-api.cjs") as {
-  createDataApi: CreateDataApi;
-  localDateISO: () => string;
-};
+const { createDataApi, createProposalApi, localDateISO } =
+  require("../../electron/data-api.cjs") as {
+    createDataApi: CreateDataApi;
+    createProposalApi: CreateDataApi;
+    localDateISO: () => string;
+  };
 
 let dataDir: string;
 let server: http.Server;
@@ -55,10 +57,11 @@ function post(
 const readData = () => JSON.parse(fs.readFileSync(path.join(dataDir, "focus-data.json"), "utf-8"));
 const backupFiles = () => fs.readdirSync(path.join(dataDir, "backups")).sort();
 
-async function startServer(isAllowedHost?: (host: string | undefined) => boolean) {
-  server = http.createServer(
-    createDataApi({ dataDir, ...(isAllowedHost ? { isAllowedHost } : {}) }),
-  );
+async function startServer(
+  isAllowedHost?: (host: string | undefined) => boolean,
+  create: CreateDataApi = createDataApi,
+) {
+  server = http.createServer(create({ dataDir, ...(isAllowedHost ? { isAllowedHost } : {}) }));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
@@ -129,5 +132,38 @@ describe("data API", () => {
     await new Promise((resolve) => server.close(resolve));
     await startServer((host) => host === "allowed.test");
     expect((await fetch(`${base}/api/data`)).status).toBe(403);
+  });
+
+  it("keeps the last file of an older data version for good", async () => {
+    await post(sample(4));
+    await post({ ...sample(4), version: 6 });
+    await post({ ...sample(1), version: 6 });
+    const kept = path.join(dataDir, "backups", "focus-version-5.json");
+    expect(JSON.parse(fs.readFileSync(kept, "utf-8"))).toEqual(sample(4));
+  });
+
+  it("holds a proposal until it is cleared, away from the data", async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await startServer(undefined, createProposalApi);
+    const url = `${base}/api/proposal`;
+    const read = async () => ((await (await fetch(url)).json()) as { proposal: unknown }).proposal;
+    const send = (body: unknown, headers = {}) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const evil = { Origin: "https://evil.example" };
+    const proposal = { note: "Früh anfangen", tasks: [{ title: "Read" }] };
+    expect(await read()).toBeNull();
+    expect((await send({ tasks: [] })).status).toBe(400);
+    expect((await send(proposal, evil)).status).toBe(403);
+    expect((await send(proposal)).status).toBe(200);
+    expect(await read()).toEqual(proposal);
+    expect((await fetch(url, { method: "DELETE", headers: evil })).status).toBe(403);
+    expect((await fetch(url, { method: "DELETE" })).status).toBe(200);
+    expect(await read()).toBeNull();
+    expect((await fetch(url, { method: "PUT" })).status).toBe(405);
+    expect(fs.existsSync(path.join(dataDir, "focus-data.json"))).toBe(false);
   });
 });

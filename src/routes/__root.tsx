@@ -10,9 +10,6 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 
-import { QuestProvider } from "@/components/quest-state";
-import { WorkspaceHeader } from "@/components/quest-workspace";
-import { CelebrationOverlay } from "@/components/CelebrationOverlay";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -72,6 +69,11 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+const description = "Open it, know exactly what to do now, and do it.";
+
+// Sets the light before the first paint, so a night start never flashes white.
+const FIRST_LIGHT = `try{var d=JSON.parse(localStorage.getItem("focus-data-v6")||"{}"),l=(d.settings||{}).light,h=new Date().getHours();document.documentElement.dataset.light=l&&l!=="auto"?l:h>=5&&h<16?"morning":h>=16&&h<21?"evening":"night"}catch(e){}`;
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
@@ -80,28 +82,26 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "Focus" },
       {
         name: "description",
-        content: "An intentional workspace for your North Stars, daily closeout, and deep focus.",
+        content: description,
       },
       { name: "author", content: "Focus" },
       { property: "og:title", content: "Focus" },
       {
         property: "og:description",
-        content: "An intentional workspace for your North Stars, daily closeout, and deep focus.",
+        content: description,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;450;500;550;600;650;700&display=swap",
+        rel: "preload",
+        href: "/fonts/hanken-grotesk.woff2",
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
       },
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
+      { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "icon", href: "/focus-icon.ico", type: "image/x-icon" },
       { rel: "shortcut icon", href: "/favicon.ico", type: "image/x-icon" },
@@ -117,8 +117,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-light="morning" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: FIRST_LIGHT }} />
         <HeadContent />
       </head>
       <body>
@@ -135,11 +136,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <QuestProvider>
-        <WorkspaceHeader />
-        <Outlet />
-        <CelebrationOverlay />
-      </QuestProvider>
+      <Outlet />
     </QueryClientProvider>
   );
 }

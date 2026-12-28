@@ -29,6 +29,9 @@ contextBridge.exposeInMainWorld("focusDesktop", {
   cancelSprintAlert: () => {
     ipcRenderer.send("sprint-alert:cancel");
   },
+  scheduleEveningAlert: (alert) => {
+    ipcRenderer.send("evening-alert:schedule", alert);
+  },
   getDesktopSettings: () => ipcRenderer.invoke("desktop-settings:get"),
   setDesktopSettings: (patch) => ipcRenderer.invoke("desktop-settings:set", patch),
 });

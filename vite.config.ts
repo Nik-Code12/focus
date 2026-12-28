@@ -13,32 +13,34 @@ type DataApiHandler = (req: IncomingMessage, res: ServerResponse) => void;
 
 // Same `/api/data` handler as the Electron app (backups, request checks), shared from electron/.
 const require = createRequire(import.meta.url);
-const { createDataApi } = require("./electron/data-api.cjs") as {
-  createDataApi: (options: { dataDir: string }) => DataApiHandler;
-};
+const { createDataApi, createProposalApi } = require("./electron/data-api.cjs") as Record<
+  "createDataApi" | "createProposalApi",
+  (options: { dataDir: string }) => DataApiHandler
+>;
 const { prepareDataDir } = require("./electron/data-dir.cjs") as {
   prepareDataDir: (options: { legacyDir: string; move: boolean }) => { dataDir: string };
 };
 
-function handleDataApi(req: IncomingMessage, res: ServerResponse) {
-  // The same folder as the desktop app (FOCUS_DATA_DIR, else %APPDATA%\Focus\data). The dev
-  // server never moves data out of the old data/ folder; until the app has, it uses that one.
-  const { dataDir } = prepareDataDir({
-    legacyDir: path.resolve(process.cwd(), "data"),
-    move: false,
-  });
-  createDataApi({ dataDir })(req, res);
+// The same folder as the desktop app (FOCUS_DATA_DIR, else %APPDATA%\Focus\data). The dev server
+// never moves data out of the old data/ folder; until the app has, it uses that one.
+const dataFolder = () =>
+  prepareDataDir({ legacyDir: path.resolve(process.cwd(), "data"), move: false }).dataDir;
+
+type LocalServer = {
+  middlewares: { use: (route: string, handler: DataApiHandler) => void };
+};
+function useLocalDisk({ middlewares }: LocalServer) {
+  middlewares.use("/api/data", (req, res) => createDataApi({ dataDir: dataFolder() })(req, res));
+  middlewares.use("/api/proposal", (req, res) =>
+    createProposalApi({ dataDir: dataFolder() })(req, res),
+  );
 }
 
 function focusLocalDiskPlugin(): PluginOption {
   return {
     name: "focus-local-disk-persistence",
-    configureServer(server) {
-      server.middlewares.use("/api/data", handleDataApi);
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use("/api/data", handleDataApi);
-    },
+    configureServer: useLocalDisk,
+    configurePreviewServer: useLocalDisk,
   };
 }
 
