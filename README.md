@@ -66,7 +66,7 @@ Then open [http://127.0.0.1:8080](http://127.0.0.1:8080).
 
 ## Install it on Windows
 
-Close Focus, then run `npm run install:win`. It builds the app, installs or updates it in `%LOCALAPPDATA%\Programs\Focus`, and the first start adds a desktop and a Start menu icon. `npm run package:win` only builds the zip in `release/`.
+Run `npm run install:win`. It builds the app, installs or updates it in `%LOCALAPPDATA%\Programs\Focus`, and the first start adds a desktop and a Start menu icon. An installed Focus has to be closed for an update. `npm run package:win` only builds the zip in `release/`.
 
 There is no classic installer on purpose: Smart App Control in Windows 11 blocks unsigned installers, but accepts the original Electron program.
 
